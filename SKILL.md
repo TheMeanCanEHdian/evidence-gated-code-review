@@ -1,6 +1,6 @@
 ---
 name: evidence-gated-review
-version: '1.5.1'
+version: '1.5.2'
 description: >-
   Evidence-gated adversarial code review: findings that carry a reproduction are
   verified (cheap), findings that carry only an argument are refuted by a panel.
@@ -88,7 +88,11 @@ rationale: METHOD.md.)
    miss?" — coverage (untested failure mode), contract (promises vs delivery),
    interaction (breakage outside the diff). Highest-yield stage per token. Critic
    output is **unadjudicated raw prose** — reproduce each critic lead yourself; it
-   is held to a lower bar than a gated finding, not a higher one.
+   is held to a lower bar than a gated finding, not a higher one. That cuts both
+   ways: a critic's "clean"/"not a bug" verdict is raw prose too — it cannot kill
+   or downgrade a gated finding; resolve any critic-vs-finding contradiction
+   against primary source yourself (RUNLOG run 011: a critic's confident CLEAN on
+   an iPad share defect was disproven by the plugin's own source).
 
 ## Non-negotiables
 - **A single agent may CONFIRM; only ≥2 of 3 may KILL** — and each of those ≥2 must

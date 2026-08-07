@@ -1,0 +1,781 @@
+# Run log — evidence-gated review in practice
+
+Every run of the evidence-gated review gets an entry here: what it was pointed
+at, what it cost, what it caught, what it missed, and what should change because
+of it. The method's own provenance note admits its figures come from small
+samples — this file is where the sample grows. Update entries **retroactively**
+when a defect the fleet missed surfaces later (a false negative found in test or
+production is the single most valuable data point this log can hold).
+
+## How to score a run (definitions)
+
+- **TP (true positive):** a survivor the operator re-verified as a real, reachable
+  defect and fixed.
+- **FP (false positive):** a survivor that re-verification showed was not real —
+  the panel/verifier failed to kill junk.
+- **FN (false negative):** a real defect in the reviewed tree the fleet did not
+  surface — recorded when discovered, however much later, with which lens
+  *should* have owned it.
+- **Wrongly killed:** a killed finding later shown to be real — the failure mode
+  the design most guards against. Always audit `killed[].why` before closing a
+  run; any occurrence is a **method bug**, log it loudly.
+- **Critic yield:** leads from `critics[]` that became confirmed defects or
+  material fixes. The method claims critics are its highest-yield stage — this
+  column tests that claim.
+- **Health signals** (from SKILL.md): escalation rate climbing = finder precision
+  dropping; reproduced:argued ratio shifting toward argued = unfamiliar
+  territory, enrich the ground block.
+
+Each entry ends with **Lessons → applied**: what changed in the inputs
+(ground/lenses), the adapted workflow, or the method docs as a result. A lesson
+without an applied change is a TODO, not a lesson.
+
+---
+
+## Run 013 — webex-push-gateway, hand-orchestrated arm (2026-08-07)
+
+| | |
+|---|---|
+| Target | New repo `~/Documents/Claude Projects/webex-push-gateway` @ `d03e3fa` — a fork of the audited Tautulli-Remote-Relay adapted into a content-blind push gateway for a Webex client |
+| Shape | **Two hand-spawned finder agents, no workflow** (see limitation below): fork-diff correctness, security/abuse of the adapted surface. No preflight, no panel, no critics. |
+| Fleet | 2 agents, ~243k tok, ~8 min |
+| Results | **7 claimed → 7 real, 0 FP** — all fixed in `91e9b8f` (60 tests green) |
+
+**The skill's workflow could not be pointed at this repo.** `review.workflow.js` provisions agents against
+the *session's* repo; the code under review lived in a different repo entirely (the session cwd is the
+Flutter monorepo). Run 001 solved this once with a `repo` arg in a project-adapted script, but the bundled
+workflow has no such parameter. So this run was hand-orchestrated: two finder prompts carrying the same
+ground/lens discipline, given explicit read rules (`git -C <repo> show <sha>:<path>`) and a scratch-clone
+recipe for anything they wanted to run. It worked — both agents ran probes rather than arguing — but it
+skipped the parts of the method that catch the *reviewer's* errors: no preflight sentinel, no refutation
+panel, no critics. With 0 FP that cost nothing here; on a marginal finding it would have.
+
+- **The single best finding was a lie in my own comment.** I wrote that the alert length caps were "a hard
+  ceiling on what a compromised watcher could splash through this gateway onto a lock screen." The security
+  agent ran the built modules and showed NUL, ESC, newline and U+202E (right-to-left override) passing
+  straight through into `aps.alert` — caps bound *volume*, not what text can *impersonate*. Prose asserting
+  a security property is not the property.
+- **The correctness agent then falsified a second claim in the same file**: my combined data+alert byte
+  budget measured RAW bytes while the strings ship JSON-escaped, so a quote-heavy alert could clear the
+  gateway's 413 and die at FCM as a 400 — precisely the outcome the comment said it prevented. It also
+  caught that Android pays that byte tax for an alert `buildMessage` strips, and that my new
+  budget test's comment described arithmetic that would have *failed* the test (200 emoji exceeds the char
+  cap → 400, not the asserted 413).
+- **Both agents independently flagged the dropped `/v1/validate`**, from different angles: the security lens
+  as pressure toward abusive probing, the correctness lens as a lost *classification* (upstream treated
+  `invalid_argument` as terminal too, so a malformed-but-well-formed token now 400s forever). Convergence
+  from unrelated framings is the same signal Run 002's critics gave.
+- **Adaptation-drift finding**: production inherited `DAILY_LIMIT = "0"` (monitor mode) from a parent that
+  had a custom-domain zone absorbing abuse — but this fork ships on workers.dev, and its in-worker limiters
+  are per-source *by design*. Nothing bounded a device in aggregate. Enforced from day one instead.
+
+**Lessons → applied:**
+1. **A comment claiming a security property is a finding waiting to happen.** Two of the seven were my own
+   asserted invariants that the code did not implement. When reviewing a fork, feed every *claim in a
+   comment* to a lens as a hypothesis to falsify — not as ground truth. (Ground blocks already carry
+   provenance; comments in the reviewed code deserve the opposite of trust.)
+2. **Inherited config is not reviewed config.** A fork's defaults were tuned for the parent's deployment
+   shape; enumerate every setting whose *justification* changed (here: the zone layer that no longer exists)
+   rather than every setting that changed textually — the defect was in a line the fork did NOT touch.
+3. **The multi-repo gap is now a real limitation, not a hypothetical.** Until `review.workflow.js` takes a
+   `repo`/`cwd` arg (Run 001's adaptation proved the pattern), cross-repo reviews lose the preflight, panel
+   and critic stages. Worth adding to the workflow rather than re-hand-rolling each time. **TODO, not yet
+   applied** — recorded here so it is not lost.
+
+---
+
+## Run 017 — Webex Messages, the iOS notification-parity span (2026-08-07)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `b0654d6` — NSE, shared-Keychain token/sound publishing, tap deep-links, badge, 12 .caf tones, the keep-the-token relay change, watcher in-place config + token dry-run |
+| Lenses | nse-and-keychain, ios-delivery-lifecycle, relay-mode-and-token, sound-plumbing, watcher-and-desktop |
+| Fleet | **54 agents, ~5.89M tok, ~28 min** — the largest run of the series |
+| Results | 19 claimed → **19 survived** (6 verified-by-repro / 13 panelled), **0 escalated, 0 environment, 0 killed** |
+| Disposition | ~11 distinct defects after dedup; all fixed in `dfb168c` + `3e7cf40`. **19 TP / 0 FP** |
+
+**The 0% kill rate is the signal to look at.** Every previous run killed something; this one
+killed nothing across thirteen panels. Two readings, and I cannot yet separate them: the findings
+really were all sound (the operator pass agrees — every one reproduced), or thirteen panels of
+three skeptics each produced no majority because the ground block had pre-conceded too much. Note
+the block explicitly aimed finders at two unverified gaps ("I have NOT verified whether the NSE
+Keychain items are covered by the sign-out wipe"; "PushRegistration.stop() cancels _foreground but
+I have not verified it handles _opened"). **Both came back as real defects.** That is the ground
+block working as designed — but it also means the fleet was partly told where to look, so the
+precision number is not independent evidence of finder quality. *Next run: put one deliberately
+FALSE "DO check" in the block and see whether the panel kills it.*
+
+- **Sixth consecutive run with my own asserted claim as a top finding, and this time it was a
+  TEST.** `nse_contract_test.dart` existed solely to link the Dart and Swift sides of the shared
+  Keychain; it asserted the Swift source contained `'72L36Z5NYP.' + <the Dart constant>`, which
+  passed **because** Dart wrote the unprefixed group and Swift read the prefixed one. The test
+  written to prevent the mismatch encoded it. The class has now escalated: comment (013–015) →
+  user-facing docs (016) → **the test itself** (017). A test is a claim like any other; assert the
+  whole value, never a fragment that the bug also satisfies.
+- **Verified-by-repro earned its keep.** I re-ran the reviewer's own probe for the NSE version
+  finding (`plutil -p …appex/Info.plist`) rather than writing my own, confirmed both keys absent,
+  fixed, and re-ran to confirm `0.33.0 / 103` on both bundles. The verifier had also volunteered
+  two honest corrections to its own finding — that it never actually ran a Transporter upload, so
+  ITMS-90062/90473 were *asserted*, and that the defect spanned all three configurations rather
+  than Release. **Both corrections were right.** Verifier notes that scope down their own finding
+  are worth more than the finding.
+- **Cross-run corroboration.** A separate diagnostic fleet (below) independently found the broken
+  `data['payload']` unwrap that this review's `ios-delivery-lifecycle` lens rated HIGH. Two fleets
+  with different prompts, different lenses, and no shared context converging on the same defect is
+  the strongest precision signal in this log so far.
+- **Health signals:** reproduced:argued = 6:13 — the ratio has swung hard toward `argued` versus
+  Run 016's 6:1. Expected and, I think, correct: iOS platform behaviour (does an NSE run for a
+  silent push? does the mode gate execute?) cannot be reproduced from a repo, only argued from
+  plugin source and Apple docs. **Lesson: an `argued` majority is not automatically precision
+  drift — it can mean the risk has moved off-device.** Watch whether the panel can still kill
+  anything in that regime; here it could not.
+- **FNs:** none known. *Revisit after on-device TestFlight verification — the Keychain-group fix
+  in particular cannot be proven anywhere but a real device.*
+
+## Runs D1–D2 — diagnostic fleets, not reviews (2026-08-07)
+
+Same machinery, different question: not "what is wrong with this diff" but "why does the product
+behave like this". Both were prompted by the user observing something on their phone. Logged
+because the yield was high enough to argue the harness generalises past review.
+
+**D1 — "iOS notifications don't clear when I read on another device."** 7 agents, ~0.9M tok. Four
+readers over the four links of one causal chain (watcher read-receipt path / iOS app clearing
+paths / gateway message shape / the Android mechanism as reference), then synthesise + refute +
+options-with-Apple-docs. Verdict: expected and deliberate (`watcher.dart:494` skips non-Android),
+plus three further independent breaks downstream. **It also found two defects nobody asked about**
+— the dead `data['payload']` unwrap, and a collapse-id/cancel identifier mismatch (`'r<id>'` vs
+`'<id>'`) that made every iOS cancel a silent no-op. Fixed in `b948b2c`.
+
+**D2 — "a notification came in on iOS but not Android."** 7 agents, ~1.0M tok. Verdict: the
+watcher's `globalDefault` was read from a `prefs` doc in its own state dir that nothing on the
+watcher side ever writes, so it was hardcoded `all` in practice. Fixed in `3e7cf40`.
+
+**Lessons → applied:**
+1. **The "contradictions between reports" section is the highest-value part of a synthesis
+   prompt.** D1's synthesiser caught that all four readers cited `watcher.dart` line numbers ~17
+   lines low while quoting the code verbatim correctly, that two reports gave opposite answers on
+   whether the Dart handler runs on iOS (naming which one cited the deciding evidence), and that
+   one report asserted an Apple platform behaviour as fact while another honestly flagged the same
+   claim as inference. Ask for it explicitly, and ask which report cited primary source.
+2. **Require a documentation URL per platform claim, and an UNVERIFIED list.** The options agent
+   produced Apple URLs for what an NSE can and cannot do — including that suppression needs a
+   restricted entitlement — and separately listed what it could not verify. That is what turned
+   "we could maybe clear it from the extension" into a decision.
+3. **Make one agent enumerate the MUNDANE causes.** D2's refuter listed eleven non-filtering
+   explanations for the same symptom (wrong delivery mode, revoked permission, a 410-disabled
+   device, a transient push failure with no retry). Without that the user gets sent to fix the
+   wrong thing with high confidence.
+4. **A diagnostic fleet is worth running before a fix, not after.** Both of these started as
+   yes/no questions I could have answered from CLAUDE.md in one paragraph — and CLAUDE.md was
+   wrong about both.
+
+---
+
+## Run 016 — watcher_desktop tray app (Phase E) (2026-08-07)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `93143a3` — a Flutter menu-bar front end running the pure-Dart watcher in-process |
+| Lenses | lifecycle-and-disposal, state-and-ui-truth, desktop-integration |
+| Fleet | 20 agents, ~2.06M tok, ~27 min |
+| Results | 8 claimed → **7 survived** (6 verified-by-repro / 1 panelled / 1 escalated), **1 killed** |
+| Disposition | 4 distinct defects after dedup, 7 TP / 0 FP — fixed in `7df0958`; 15 watcher tests |
+
+**Best reproduced-evidence ratio of the series (6:1), and it showed.** The headline defect —
+`dispose()` landing inside `run()`'s multi-second startup, leaving a Mercury reconnect loop and a
+90s timer alive on an unreferenced object *for the life of the process* — arrived with a runnable
+probe that failed before the fix and passes after. I ran the reviewer's own script rather than
+writing my own, which is the cheapest possible verification and exactly what the method intends.
+
+- **Fourth consecutive run where my own asserted claim was a finding**, and this time it was
+  *documentation*: "uses the same state dir as the CLI, so the two are interchangeable," repeated in
+  three places (RELAY_SETUP.md, CLAUDE.md, a class doc). The app is sandboxed, so its state lives in
+  its container while the CLI defaults to `$HOME/.webex-watcher` — the two can never see each other
+  without `--state-dir`. Note the escalation in *kind* across the series: 013/014/015 were comments
+  asserting code properties; this was user-facing setup instructions that would have stranded
+  someone mid-migration. **The class is "claims I made while writing the thing," not "code
+  comments"** — the ground block should say so.
+- **Three lenses converged on one root cause from different doors** (lifecycle-and-disposal found it
+  in the cubit, twice; a third found it in the watcher core). That is dedup working as designed —
+  the fix is one guard in `run()`, not three patches.
+- **The stale-config finding is the interesting design one.** The GUI held `state.config` and wrote
+  it back, so a device the *running watcher* had disabled on a gateway 410 was silently restored —
+  and the disable could never appear in the UI at all. The CLI never had this bug because it re-reads
+  from disk before every mutation. **Two front ends over one file store must both treat the file as
+  the source of truth**; the GUI's in-memory copy was a cache pretending to be state.
+- **The one kill was sound**: a claim that `start()`'s non-atomic `_watcher != null` guard lets two
+  concurrent starts leak a whole Watcher. The panel showed both reachable callers (button, tray) run
+  on the same isolate and the only await before the assignment is `Watcher.create`, which no UI path
+  can re-enter. Correctly killed.
+- **Health:** reproduced:argued 6:1 (best yet), escalation 1/8, kill rate 1/8, 0 FP. The escalated
+  finding routed to the panel and survived — the route worked.
+
+**Lessons → applied:**
+1. **Widen the standing "comments are hypotheses" rule to every claim the author made**, including
+   README/setup docs and commit messages. Docs are worse than comments: a wrong comment misleads the
+   next maintainer, a wrong setup instruction strands the user mid-task with no code to inspect.
+   Ground-block wording updated for future runs.
+2. **When two front ends share a file store, the in-memory copy is a cache — re-read before every
+   mutation.** The CLI had it right by accident of structure (each command is a fresh process); the
+   GUI needed it explicitly.
+3. **Run the reviewer's repro before writing your own.** Zero-cost verification and it removes any
+   doubt that the fix addresses the reported defect rather than an adjacent one.
+
+---
+
+## Run 015 — relay delivery mode on the phone (Phase C) (2026-08-07)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `fa8c1fd` — a delivery-mode refactor (two prefs → one exclusive enum) plus the FCM relay path |
+| Lenses | mode-transitions (full 4×4 matrix), relay-runtime, migration-and-ui |
+| Fleet | 26 agents, ~2.7M tok, ~21 min |
+| Results | 7 claimed → **7 survived** (1 verified / 6 panelled), **0 killed**, 0 escalated |
+| Disposition | 7 TP / 0 FP — all fixed in `042412e`; 126 tests |
+
+**The refactor set out to eliminate a bug class and reintroduced it, through a comment I wrote asserting
+the opposite.** `_teardown(DeliveryMode.relay)` was an empty case justified by "Nothing to stop on-device:
+the watcher is what stops pushing." False: `firebase_messaging` persists the background callback handle
+*natively* (SharedPreferences) and dispatches through it regardless of what the main isolate did, and the
+FCM token stays valid. So leaving relay for Off kept posting notifications, and switching relay→Away ran
+**both** mechanisms in two isolates — precisely the both-machineries-live state the single-mode refactor
+existed to prevent. Two lenses reached it independently.
+
+- **Third consecutive run where my own comment was the highest-severity finding** (013: alert caps as a
+  "hard ceiling"; 014: "the next event/poll retries naturally"; 015: "nothing to stop on-device"). The
+  ground block for this run *already told the lenses* to treat comments as hypotheses — and that
+  instruction is what paid. The pattern is now unambiguous: a comment asserting a property is the highest-
+  yield place to point a reviewer, because it marks exactly where the author stopped checking.
+- **The second MED is the subtler one and generalizes further.** `setDeliveryMode` tore down `state.mode`
+  — but `NotificationsState` defaults to `off` and is only corrected when `load()` finishes, and the
+  Settings rows were tappable throughout that window. So an early tap tore down nothing, left the previous
+  mode running, and then `load()`'s trailing emit desynced the radio from the persisted pref. **The old
+  two-setter shape was immune**, because each setter cancelled its counterpart unconditionally rather than
+  keying off state. A refactor that centralizes a decision makes that decision's *input* load-bearing;
+  centralization moved the risk from "did every setter remember?" to "is the state this one setter reads
+  actually true yet?"
+- **Rounding out**: `_teardown(away)` never cancelled the periodic WorkManager task that *Away itself*
+  arms on its dataSync cap handoff (leaving a degraded Away left a 15-min sync running forever — and
+  `recoverAwayModeIfNeeded`'s flap guard returns early without cancelling on exactly the devices where
+  that state persists); token rotation was detectable only by opening Settings, contradicting its own doc
+  comment, so a reinstall silently ended delivery — the one failure the mode exists to avoid.
+- **Health:** reproduced:argued 1:6 — the weakest ratio in the series. The subject matter is genuinely
+  hard to reproduce locally (native plugin persistence, Android service lifecycles, an unconfigured
+  Firebase), and the panel compensated: 0 FP with every survivor confirmable by reading plugin source.
+  Still worth watching — if the next Flutter-runtime run is also argued-heavy, the lens prompts should
+  demand plugin-source citations explicitly rather than accepting API-contract reasoning.
+
+**Lessons → applied:**
+1. **Point a lens at the comments.** Standing instruction (added to the ground block for runs 015+): "treat
+   every comment asserting a property as a hypothesis to falsify." Three for three.
+2. **When centralizing a decision, audit its input's freshness.** New standing question for refactor
+   reviews: what does the single decision point read, and is that value guaranteed correct at every moment
+   the entry point is reachable? Fixed here by reading the persisted mode instead of in-memory state, and
+   by disabling the UI until state is loaded.
+3. **"Nothing to clean up" deserves the same scrutiny as cleanup code.** An empty teardown branch is an
+   assertion about a subsystem's lifetime — usually about a native/persisted one the Dart code can't see.
+
+---
+
+## Run 014 — apps/watcher (relay Phase B), and a launch that failed in 15ms (2026-08-07)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `ad1d43b` (new pure-Dart daemon: Mercury socket + the app's planner, pushing to the Run 013 gateway); sentinel `apps/watcher/lib/src/watcher.dart` |
+| Lenses | mirror-fidelity (vs the app's `BackgroundSync`), inverse-and-lifecycle, credential-and-config-safety |
+| Fleet | 30 agents, ~2.8M tok, ~23 min |
+| Results | 11 claimed → **11 survived** (5 verified-by-repro / 6 panelled), **3 killed**, 0 escalated |
+| Disposition | 11 TP / 0 FP — all fixed in `5e4ed5e`; 6 new tests; CLI fixes verified on the AOT binary |
+
+**The HIGH finding was the exact question the lens was pointed at, and two lenses reproduced it
+independently.** `planNotifications` RECORDS a plan (watermark + notified-id ring buffer) before anything is
+sent. On the phone that is safe — the sink is a local post that cannot meaningfully fail. The watcher swapped
+that sink for a network call to a self-hosted Cloudflare Worker and kept the commit order, so a 30-second
+gateway blip **permanently lost the message**: the room stopped being fetch-eligible, the ids stayed in the
+ring buffer, and recovery required a *newer* message in that same room. My own comments in two files asserted
+"the next event/poll retries naturally" — demonstrably false, and the verifier sharpened it further (even
+after a later message makes the room eligible again, the lost one stays suppressed by the ring buffer).
+
+- **Second-order lesson from Run 013 confirmed at once**: the two highest-severity findings across both runs
+  were *my prose asserting a property the code did not have*. Run 013: alert caps as a "hard ceiling."
+  Run 014: "a push is a trigger, not a queue — the next pass retries." A comment is a hypothesis.
+- **The mirror pattern has a specific hazard worth naming.** Porting a pipeline to a new environment
+  preserves the *shape* while silently changing the *failure model* of one step. Fidelity to the reference
+  is exactly what carried the bug across: the commit order was correct there and wrong here. Reviewing a
+  mirror means asking, per step, "what can fail here that could not fail there?"
+- **The panel earned its keep: 3 kills, all sound on audit.** Two were the same claim from different lenses
+  (an event-only dismiss leaving an Android notification standing "for hours") — killed because the harm
+  requires a notification the relay path cannot post in that state; the third argued the `devices` command
+  should hash the token prefix like the Tautulli relay, killed because `redact()` is a *log-line* convention
+  and the command crosses no boundary the operator has not already crossed. Good discrimination: same file,
+  same subject area, and it separated the real credential findings (state dir written 0755 on two paths;
+  token in argv) from the cosmetic one.
+- **Health:** reproduced:argued 5:6, escalation 0%, kill rate 3/14. The argued half skewed toward CLI/process
+  semantics (exit codes, signal teardown, Docker stdin) where a probe is cheap — worth pushing those lenses
+  to reproduce next time; the exit-code finding in particular was trivially verifiable and I confirmed it on
+  the AOT binary in seconds (64/64/66 where every path had been 0).
+
+**The launch that failed in 15 ms.** The first invocation died with `JSON Parse error: Unterminated string` —
+my `args` payload had a lens prompt containing an unescaped quote, so the runtime's `JSON.parse` threw before
+any agent spawned. Worth keeping: the failure was loud, immediate and free (0 agents, 0 tokens), which is what
+a malformed-input failure should cost; SKILL.md's warning that non-JSON args throw was earned rather than
+theoretical. The hazard is structural — the args blob is JSON containing prose containing quotes.
+
+**Lessons → applied:**
+1. **Review a port by its failure model, not its diff.** When a pipeline is mirrored into a new environment,
+   enumerate each step's failure modes in BOTH environments and diff *those*. Standing lens text for any
+   future port; it is what found the HIGH here.
+2. **Commit-after-effect, not before.** Any "record that we did X" that precedes the fallible X needs a
+   rollback path or a moved commit point. Now a stated invariant in the watcher (and pinned by
+   `test/push_commit_test.dart`, which fails if a future refactor re-commits an unsent push).
+3. **Write lens prompts without embedded double quotes** (backticks and apostrophes only) — the args payload
+   is JSON, and prose quoting is the one authoring hazard that costs a relaunch.
+4. **Push CLI/process-semantics lenses to reproduce.** Exit codes, signal handling and flag parsing are all
+   one shell command to verify; three of this run's six argued findings were in that class.
+
+---
+
+## Run 012 — Webex Messages, self-review of the Run 011 fix batch (2026-08-07)
+
+| | |
+|---|---|
+| Repo / base | `Webex Messages` @ `bab13e6` (the 3-commit fix batch answering Run 011); sentinel `LaunchBackground.colorset/Contents.json` (change-created) |
+| Lenses | android-regression, concurrency-and-inverse, ios-claims — lean 3-lens run + critics |
+| Fleet | 12 agents, ~1.38M tok, ~22 min |
+| Results | 3 claimed → **3 survived** (2 verified-by-repro / 1 panelled), 0 killed, 0 escalated |
+| Disposition | **3 TP + 1 critic TP, 0 FP** — all four fixed in `53a6406`, pinned by a new regression test (suite 114/114) |
+
+**Run 010's pattern repeated verbatim: reviewing my own fix found a real MED defect IN the fix.** The Run 011
+coalescing chain (`existing.then((_) => refresh())`) re-ran refresh() when the doomed pass drained without
+checking the session was still live — a SECOND sign-out in that window let the chained pass start under the
+post-teardown generation, where **every `_stale(gen)` guard passes** (the gen is current — there is nothing
+stale to catch). Reproduced: the signed-out cubit re-synced, repainted ready with the old account's rooms, and
+re-persisted the `rooms_cache` doc the sign-out wipe had just deleted. The verifier again *strengthened* the
+finding (TokenManager's in-memory bundle cache means the post-wipe sync still authenticates — the leak doesn't
+depend on credentials surviving on disk). CalendarCubit's copy of the shape was worse: it re-armed the meeting
+reminders `pausePolling`'s explicit cancelAll had torn down — OS alarms for a signed-out account.
+
+- **Critics 2 and 3 independently generalized the survivors into the actual root cause.** Both found a *third*
+  entry into the same hole that no lens claimed: `pausePolling` landing during start()'s pre-refresh hydrate
+  await means the subsequent `refresh()` call *starts a fresh pass* post-teardown — one sign-out suffices, no
+  chain needed. That reframing is what made the right fix obvious: the defect was never the chain, it was that
+  **`refresh()` had no liveness gate at entry** — generation snapshots protect passes that started *before* a
+  teardown, and are structurally blind to passes that start *after* it. Fixed with a `_paused` entry gate in
+  both cubits (set by pausePolling, cleared by start); the codebase's CLAUDE.md gotcha now records the
+  invariant ("gen guards only protect passes that STARTED before the teardown").
+- **The android-regression lens earned its seat**: the one panelled survivor (permission alert persisting
+  after a grant via Check now / test buttons, reachable on a fresh Android 13+ install through the widened
+  alert condition this very batch introduced) is an Android-only regression of my own making — exactly what
+  that lens was pointed at.
+- **Health:** reproduced:argued 2:1 (good — the concurrency lens ran probes rather than arguing), escalation
+  0%, 0 killed, 0 FP. Small fleet, high density: every claim was real.
+
+**Lessons → applied:**
+1. **A generation guard is not a liveness gate.** Gen snapshots catch in-flight passes crossing a teardown;
+   they cannot catch passes that *begin* after it (the new generation is "current" from the defect's point of
+   view). Any externally-callable pass on a torn-down-able singleton needs an entry gate, not just gen checks.
+   Applied: `_paused` gates in both cubits + the CLAUDE.md gotcha.
+2. **Self-review of a fix batch has now paid for itself twice in two attempts** (run 010: the disclosure gate;
+   this run: the chain hole) — both times the defect was in the branch I had reasoned about hardest. Promoted
+   from "worth doing" to a standing step: any fix batch answering a review gets its own lean run before the
+   handed-off build.
+3. **Keep critics even on lean 3-lens runs.** Here they converted two point findings into the root cause and
+   surfaced the one-sign-out entry the fix would otherwise have left open. The marginal cost was small; the
+   fix would have been wrong (chain-only liveness check) without them.
+
+---
+
+## Run 011 — Webex Messages, iOS/TestFlight bring-up + recent commits (2026-08-07)
+
+| | Evidence-gated arm | Bespoke comparator arm |
+|---|---|---|
+| Repo / base | `Webex Messages` @ snapshot `d917f88f` (pre-commit plumbing snapshot: 9 uncommitted iOS files + untracked Podfile.lock + 2 analysis docs); sentinel `apps/mobile/ios/Podfile.lock` (change-created) | same tree, live working dir |
+| Lenses | ios-runtime, config-parity, **inverse-and-fix-correctness**, history-and-docs-drift | 4 finders ≈ same partition, no inverse lens, no critics |
+| Fleet | 40 agents, ~4.12M tok, ~30 min | 14 agents, ~1.39M tok, ~14 min |
+| Results | 14 claimed → **14 survived** (5 verified / 9 panelled / 0 escalated / 0 env), 0 killed | 22 raised → top-10 verified, **10 confirmed**, 0 refuted; 12-item low tail operator-checked |
+
+First run in this repo, so both arms ran per run 001's "comparator once per new adaptation" rule. The target was
+not a committed diff: first iOS enablement of an Android-only Flutter app, plus two recent commits and their
+REVIEW3 remediation. Operator disposition: fixes pending; every headline claim was re-verified by the operator
+session before reporting (code reads + plugin pod source), **0 FP among the ~10 re-verified**.
+
+- **Substantial overlap on the main cluster** — both arms independently converged on "the iOS Settings surface
+  lies": Away/Periodic/meeting-reminder toggles all fake-succeed (plugin-side swallowed failures + `_android ==
+  null → return true` fallbacks + zero platform guards). The EG arm added the aggravation that the reminder
+  **test button genuinely posts** on iOS while the real reminders never schedule, and that zonedSchedule is
+  cross-platform (implementable, not merely hideable). The bespoke arm's verifier added the deeper mechanism on
+  Away (`setPluginRegistrantCallback` never set → the headless engine never starts, so Away is dead even in
+  foreground) — another instance of run 010's "the verify agent strengthened the finding".
+- **The inverse lens paid off exactly as designed (run 010 lesson 2, first deliberate application).** The only
+  two *reproduced code defects* of the run came from it, both inverses of the just-shipped V56/R1 fixes:
+  `RoomsCubit.start()`'s post-`await` continuation re-arms the poll timer and **restarts the centrally-stopped
+  shared Mercury socket** when `pausePolling()` lands mid-start (MED); and the gen-blind `refresh()` in-flight
+  coalescing makes a fast re-pair await a doomed old-generation fetch, skipping the new session's first sync
+  (LOW; CalendarCubit same shape with no poll to self-heal). Neither arm's forward-direction lenses saw either.
+- **FN (evidence-gated arm): the iPad share bug.** `Share.shareXFiles` without `sharePositionOrigin` returns a
+  `FlutterError` on iPad before presenting (share_plus 10.1.4 `FPPSharePlusPlugin.m`: popover + empty origin →
+  error return). The bespoke arm found and correctly verified it; the EG ios-runtime lens never looked at the
+  logs/diagnostics surface. Lens-scoping gap: the prompt enumerated settings/notifications/share-intake but not
+  the settings *sub-pages*.
+- **Method incident, logged loudly (new failure class): a critic issued a WRONG clean-verdict on that same
+  finding.** Critic 1 "probed" the iPad share call and declared it clean ("sourceView set unconditionally →
+  merely anchors top-left, cosmetic"), directly contradicting the other arm's confirmed finding. The pod source
+  disproves the critic: the error return happens before presentation regardless of sourceView. No harm here —
+  critic prose is unadjudicated and the finding survived independently in the other arm — but had the EG run
+  been the only arm, a plausible-reading critic CLEAN could have talked the operator out of a real defect.
+  Critic clean-verdicts are raw prose too, held to the same lower bar as critic leads; only primary source
+  resolves a critic-vs-finding contradiction. **Applied: SKILL.md § Critique now says so explicitly (1.5.2).**
+- **Critic yield beyond that: 4 real cleanup finds no lens filed** — the legacy teal accent still shipping in
+  the notification path (`0xFF0D9488` in notification_service.dart:50 + away_service.dart:23, vs the Cisco
+  Blue convention); five `RoomWithUnread` rebuild sites dropping `notifyLevel` against CLAUDE.md's own
+  documented gotcha (latent — no foreground consumer yet); CLAUDE.md:203's categorical "reactions are NOT
+  feasible — don't re-investigate" now contradicted by the committed MESSAGE_DECRYPTION_ANALYSIS.md it doesn't
+  reference; and the sound-picker UI being fully cosmetic on iOS. Plus high-value clean-verdicts (SPM plugin
+  linking, both docs' file:line anchors exact, deep-link consume-once gates, orientation parity) that fenced
+  off ground the operator would otherwise re-check. The "highest-yield stage" claim holds at N=6.
+- **Health signals:** reproduced:argued = 5:9 — argued-heavy, as predicted for unfamiliar territory (iOS plugin
+  internals with no runnable iOS environment in the worktrees). Escalation 0%. **0 killed across 9 panelled
+  findings** is the number to watch: with 0 FP on re-verification it reads as good finder precision, but a
+  panel that kills nothing on argued-heavy input hasn't demonstrated it *can* kill claims about plugin behavior
+  it cannot run — the run 002/004 kill-rate context doesn't transfer to plugin-internals claims.
+
+**Lessons → applied:**
+1. **The inverse lens is now a standing lens for any run reviewing this project's own recent fixes** — it
+   produced the run's only reproduced defects on its first deliberate use. (Applied: standing instruction in
+   this entry + the lens text preserved in the session's workflow args for reuse.)
+2. **A critic clean-verdict cannot kill a finding.** Resolve any critic-vs-finding contradiction against
+   primary source (the plugin pod/source, not either agent's prose). Applied: SKILL.md § Critique amended
+   (v1.5.2) — "a critic's 'clean' verdict is raw prose too; it cannot clear a flagged surface."
+3. **Name the *sub-surfaces* in lens prompts.** The iPad share FN lived on a settings sub-page the ios-runtime
+   lens prompt didn't enumerate; "Settings" was read as the toggles card. Applied: future ios-runtime lens
+   text includes diagnostics/log-export/sub-page surfaces explicitly.
+4. **Comparator retired for this repo** (run 001 lesson 4 pattern): the EG arm found everything the bespoke arm
+   found except one FN (now a lens fix), plus the two real code defects and the critic yield. Evidence-gated
+   only from here.
+
+---
+
+## Anti-pattern — "worth noting for the RUNLOG" is not noting it (2026-08-05)
+
+Run 010 below produced a lesson before it was written up. I ended that turn with the words "Worth noting for
+the RUNLOG" and moved on without writing anything. The operator asked "Did you note that in the runlog?" —
+one turn after I had written up the log-keeping failure as its own section of this file, in the same session.
+
+So the entry below mis-diagnoses the cause. It records a lapse across five days and six runs, which implies
+the problem is elapsed time. It is not. The failure recurred within a single turn of writing the fix, so the
+trigger is *finishing an item*: the log entry is always the last thing, and the item always feels done without
+it. Naming the intent in prose made it worse rather than better — writing "worth noting" discharged the
+feeling of having logged it.
+
+**Applied:** writing the entry is part of the run, not a follow-up to it. If a turn contains the phrase "worth
+noting" about the method, that turn is not finished. This is the mechanism the entry below declined to claim.
+
+---
+
+## Run 010 — reviewing my own fix (Tautulli P1-2, help-text transport disclosure) (2026-08-05)
+
+First run in this series pointed at code I had just written rather than code under review. 4 lenses
+(predicate / ordering / text / style), 15 agents, adversarial verify instructed to refute and to default to
+refuted when uncertain.
+
+**Raised 5, survived 1 — and the survivor was a real defect in my fix, not in the code under review.**
+
+The fix gated a restored privacy disclosure on `any(not _via_relay(d) for d in get_devices())`.
+`get_devices()` filters `WHERE official = 1`; the send path does not filter on `official` at all. A legacy
+device demoted to `official = 0` therefore vanished from the gate's list, suppressing the disclosure, while
+the saved agent kept delivering to that device through OneSignal — the exact condition the finding existed to
+close.
+
+- **TP:** 1 (the gate; fixed by resolving the agent's own device the way `agent_notify` does).
+- **FP:** 0. **Wrongly killed:** none on audit of `killed[].why` — the killed DB-lock prong was correctly
+  ruled pre-existing.
+- **FN:** 1, found by my own verification rather than the fleet — see lesson 3.
+- **Critic yield:** n/a (no critic stage in this adapted workflow — see lesson 3 for why that cost something).
+
+Three things worth keeping:
+
+1. **The verify agent strengthened the finding instead of killing it.** Told to refute, it went looking for
+   unreachability of the `official 1 → 0` demotion, found that `add_mobile_device` fires `set_official` on
+   every registration and that `validate_onesignal_id` returns `int(status_code == 200)` — so any transient
+   429 or 5xx demotes a healthy device. It then raised severity low → medium. A refutation mandate does not
+   only kill findings; it also supplies the reachability the finder hand-waved.
+
+2. **The defect was in the branch I chose for being simpler.** I had explicitly considered a per-device gate
+   and rejected it for a population-level gate, reasoning about edge cases in prose and picking the option
+   that appeared to have fewer. The review pushed me back to the option I had rejected. Prose reasoning about
+   which design has fewer edge cases is not evidence about which design is correct.
+
+3. **Lens coverage was asymmetric and nothing in the harness caught it.** All four lenses reasoned about the
+   disclosure going *missing*; none reasoned about it *appearing when it should not*. My own verification
+   found that second direction — the population gate also over-disclosed, attaching a OneSignal privacy
+   notice to an agent delivering purely via relay. Both directions fell out of one truth table with a row per
+   device shape.
+
+Also confirmed an empty-argument trap in the replacement lookup before shipping it:
+`get_mobile_devices(device_id='')` issues `SELECT * FROM mobile_devices` with no WHERE and returns every row,
+because the function tests `if device_id or device_token:`. Caught by running the real extracted function
+against a stub DB that printed the SQL it received, not by reading the function.
+
+**Lessons → applied:**
+1. **A gate gets a truth table, not an argument.** One row per input class, each row checked against what the
+   production path actually does with that input. This is now how I verify any predicate that decides between
+   two behaviours; it is what found the second direction the fleet missed.
+2. **When reviewing my own fix, one lens must argue the inverse of the fix's purpose.** Every lens here
+   inherited the finding's framing ("the disclosure must not go missing") and none tested the opposite error.
+   Added to the lens set for self-review runs.
+3. **Prefer the design the review would pick, not the one that reads simpler.** Recorded because I had the
+   correct design in hand and discarded it on unevidenced grounds.
+
+---
+
+## Note on this file's accessibility (2026-08-05)
+
+The two entries above could not be written from the session that produced them. The session listed this repo
+as an additional working directory and the folder-access tool reported granting it twice, but every open
+returned EPERM — Read and Bash, sandbox on and off — while sibling repos under the same parent stayed
+readable. The file was intact throughout (27,773 bytes, modified Aug 4 19:51). Access returned only after the
+operator relaunched the app, and the entries were written then.
+
+Worth recording because it is a second-order version of the same problem: a log that cannot be written at the
+moment the lesson occurs gets written late or not at all, and the entry below assumed the only obstacle was
+mine. **Applied:** if the log is unreachable, write the entry to an accessible file in the same turn and hand
+it over, rather than carrying it in prose to the next turn.
+
+---
+
+## Log-keeping failure — five days, six runs, no entries (recorded 2026-08-04)
+
+This file went from 2026-07-28 to 2026-08-04 untouched while six adversarial runs happened. The operator had
+to ask what the findings were before anything got written down. Recording it because a run log that is kept
+only when someone asks is not measuring anything: the entries below were reconstructed from workflow results
+still in the session, and the reconstruction was possible only by luck. Anything from a session that had
+already been cleaned up would be gone.
+
+The instruction was to log at every commit checkpoint. What actually happened is that each review's *findings*
+were acted on immediately and thoroughly, and the meta-record was skipped every time because the next fix was
+more interesting. That is exactly the failure mode this file exists to resist.
+
+**Applied:** entries below. No process change claimed, because a claim without a mechanism is what failed here.
+
+> **Superseded in part (2026-08-05).** The "five days" framing in this entry's title and opening is a
+> mis-diagnosis: the same failure recurred *one turn* after this section was written. Elapsed time is not the
+> trigger. See "Anti-pattern — 'worth noting for the RUNLOG' is not noting it" above for the corrected cause
+> and the mechanism this entry declined to claim.
+
+---
+
+## Runs 006–009 — adaptations, not the skill proper (2026-07-31 → 2026-08-04)
+
+Four runs used the method's *shape* (parallel lenses → adversarial verify → synthesis) via bespoke workflow
+scripts rather than `evidence-review`, because the targets were not diffs. Logged because the data is
+comparable and one of them produced the most useful finding of the whole week.
+
+| Run | Target | Claimed → confirmed | Fleet |
+|---|---|---|---|
+| 006 | Investigate an anomalous `onesignal_registered = 1` | 29 → 24 | 53 agents, 3.4M tok |
+| 007 | Security audit of the deployed relay | 29 → 24 | 35 agents, 2.7M tok |
+| 008 | Every log statement added for the migration | 28 → 18 | 33 agents, 1.7M tok |
+| 009 | Style/convention fit of a branch about to be a PR | 64 → 46 | 69 agents, 3.1M tok |
+
+**Run 006 falsified its own premise, which was worth more than the answer it was asked for.** Pointed at
+"find the mechanism by which the flag was wrong", an agent instead read the retained Tautulli logs and found
+that the only process ever bound to the port in question started as v2.17.2 — so the flag had been *correct*
+and the reported anomaly never existed. The premise came from me. Two real defects surfaced as byproducts.
+
+**Run 007 found four exploitable defects in code I had written and tested**, each confirmed by hand afterward:
+per-IP rate limiting keyed on the full IPv6 address (one routed /64 = 2^64 budgets), a Content-Type gate using
+a substring test that admits a CORS-safelisted `multipart/form-data; boundary=application/json`, a
+Content-Length cap skipped whenever the header is absent or unparsable, and an Android `server_id` gate that
+could never fire because the map it checked always contained the key.
+
+**Run 009 caught a file corruption I had introduced *and then verified badly*.** See the anti-pattern note.
+
+**Lessons → applied:**
+1. **Budget a premise-questioning lens on any investigation.** Run 006's best output was "the thing you are
+   investigating did not happen." Now standard in investigation prompts: state the premise explicitly and
+   instruct one lens to try to falsify it.
+2. **The lens framing carries most of the value.** Run 009's yield came almost entirely from a lens phrased as
+   "judge against what THIS project already does, quoting an existing example when you claim a convention" —
+   a generic "review this diff" finds none of it. Same for run 007, where requiring each finding to state
+   *what the attacker already has* produced the ranking that mattered.
+3. **A ground block that lists what was already verified prevents re-litigation.** Feeding measured facts plus
+   an explicit "do not re-report these" list kept all four runs off ground already covered. Cheap, effective.
+
+---
+
+## Runs 004–005 — `evidence-review` on two app changes (2026-07-31 → 2026-08-02)
+
+| | Run 004 | Run 005 |
+|---|---|---|
+| Base | snapshot `6787f967` | snapshot `64e0a14f` |
+| Change | server-version-change re-registration (5 files) | server-version banner + fair use usage (16 files) |
+| Lenses | state-machine, api-contract, lifecycle, conventions, regression | banner-logic, localization, usage-contract, parity-and-state |
+| Fleet | 40 agents, 2.8M tok | 15 agents, 1.2M tok |
+| Results | 11 claimed → **1 survived** | 5 claimed → **1 survived** |
+| Disposition | 1 TP, 0 FP | 1 TP, 0 FP |
+
+**Both runs found exactly one real defect, and in both cases it lived in a state my own testing had
+structurally skipped.** This is the strongest signal in this log so far.
+
+- **Run 004:** on the one launch every user takes after updating, `registrationUpdateNeeded` is true *and* no
+  server version has been recorded, so both launch checks fired and every server registered twice — two relay
+  lookups each on the day traffic spikes. My device test could not have seen it: earlier tests had consumed
+  the flag, so I ran with `registrationUpdateNeeded=false` throughout.
+- **Run 005:** the banner never re-rendered on a `SettingsBloc` change, because it read the server list with a
+  non-subscribing `context.read` while both settings pages hand it over as a `const` instance — Flutter's
+  identical-child short-circuit means the parent's rebuild never reaches it. Invisible to my device test
+  because I navigated to Settings fresh each time and never sat on the page while state changed.
+
+**A shift from runs 001–003 worth noting:** those had a 0% kill rate (run 003: 12 claimed, 12 survived). These
+killed 10/11 and 4/5. Same verify design, so the difference is upstream — richer ground blocks with explicit
+"already known" lists appear to push finders toward more marginal claims once the obvious ground is fenced off.
+Output precision held (0 FP across all five runs), but cost per real finding rose sharply. No evidence of a
+wrongly-killed finding in either run; `killed[].why` audited on both.
+
+**Lessons → applied:**
+1. **State the states you tested, not just the results.** Both defects sat in the complement of my own test
+   matrix. Ground blocks now say *what was exercised and in what state*, so a lens can aim at what was not.
+   This is a sharper version of run 003's lesson 1: it is not that a green build proves nothing, it is that a
+   passing manual test proves one path and silently claims the rest.
+2. **`const` children are a recurring hazard class in this codebase, not a one-off.** CLAUDE.md documents it
+   for `context.locale;`; run 005 hit the same short-circuit through a different door. It is a codebase
+   invariant and belongs in every Flutter ground block, phrased generally rather than as the locale rule.
+
+---
+
+## Run 003 — Tautulli-Remote, OneSignal → push relay app migration (2026-07-28)
+
+| | |
+|---|---|
+| Repo / base | `Tautulli-Remote` @ snapshot `5cb290b` (pre-commit plumbing snapshot) |
+| Change under review | 96 files, +2311/−1961: OneSignal SDK removed, `firebase_messaging` + relay adopted, new `lib/features/push/` module, Android notification construction rewritten, iOS NSE stripped, registration/version-gating, translations |
+| Scale | Full fleet: 4 lenses (android-native, dart-lifecycle, ui-parity-and-copy, migration-continuity) + 3 critics. 28 agents, ~2.29M tokens, ~41 min |
+| Ground block | ~18 provenance-tagged lines, nearly all **measured on the reviewed tree**: analyze/build results, APK dex inspection (0 OneSignal / 139 FCM refs), the compile failure that forced the gradle dependency, proof that the pre-change code never created a notification channel, codegen key counts, plus CLAUDE.md's recorded past bugs (the `context.locale;` rule, Equatable props, copyWith-null-is-a-noop) |
+
+**Results:** 12 claimed → **12 survived**, 0 killed. Routes: 8 verified-by-repro, 4 argued→panel, 0 escalated, 0 environment.
+
+- **Survivors → operator disposition: 11 TP / 0 FP / 1 recorded-as-work.** After de-duplication (three lenses independently reported the same top defect) there were **7 distinct real defects**. This is the worst finding-density of any run so far, and correctly so — it was the largest and least mechanical change.
+- **The headline defect, found independently by three lenses — and it was newly introduced by this change, not pre-existing.** `MainActivity` is not declared in `AndroidManifest.xml`; the launcher is the bare `io.flutter.embedding.android.FlutterActivity`. Verified against the parent commit: the shipped app has **no** tap problem, because OneSignal's SDK owned notification construction *and* the launch intent (our old `NotificationExtender.kt` contains zero references to `PendingIntent` or `MainActivity` — it only decorated OneSignal's builder). Taking over notification construction meant pointing every content intent at `MainActivity` and registering the tap `MethodChannel` inside it, which made a previously-unused, undeclared class load-bearing. Result would have been: **every Android notification tap dead**, plus `invokeMapMethod('getLaunchNotification')` throwing `MissingPluginException` **on every cold start**, unhandled, straight into Crashlytics as a fatal. The only pre-existing part is that an empty `MainActivity.kt` sat undeclared and unused from the project template — harmless until this change depended on it. I had read that manifest earlier in the session for a different question and did not notice the launcher was the framework class rather than ours.
+- **Second cluster (2 HIGH):** the push token was minted and registered with every Tautulli server **regardless of consent**, and revoking consent was silently undone on the next launch because `Push.token` called `getToken()`, which re-creates the registration the user had just deleted. Fixed at the source — `token` now refuses to return one without consent, and `grantConsent` persists the flag before any token exists.
+- **Remaining fixed:** a `firstWhere` that could hang forever when `SettingsSuccess` had already been emitted before subscribing; `lastRegisteredPushToken` never being stored when any server was permanently too old (re-registering everything on every launch, forever); privacy copy asserting notifications are *always* end-to-end encrypted when the server has an unencrypted fallback; and a dead `SharedPreferences` write in `onNewToken`.
+- **One survivor became a task rather than a fix:** `pushRegistered` is written correctly but nothing reads it — the user-facing "your server is too old" banner was never built. That is a feature gap in both UI styles, tracked separately.
+- **Critic yield:** the critics largely converged with the lenses this run rather than finding new territory — the lenses were unusually well-aimed because the ground block carried so many measured facts.
+- **Health signals:** reproduced:argued = 8:4, escalation 0%. Zero false positives again across three runs.
+
+**Lessons → applied:**
+1. **A green build is not evidence the wiring is connected.** `flutter analyze` was clean, `flutter build apk` succeeded, and I had verified at the *binary* level that OneSignal was gone — none of which touched whether the component the notification points at actually exists. Build-level verification proves compilation, not reachability. Where a change adds a runtime handshake (intent → component, channel → handler), the ground block should say so explicitly and a lens should be pointed at it.
+2. **"I read that file" is not the same as "I checked that property."** I read the manifest earlier for a different question (permissions) and carried away a false sense of having vetted it.
+3. **Consent/permission state deserves its own lens** on any change that touches it. Two HIGH defects both came down to a token being obtainable without checking consent — a single missing guard at the source, reachable from several call sites.
+4. Ground blocks built from facts measured *during implementation* (build failures hit and fixed, dex inspections, codegen counts) are the cheapest high-value input available, because the work of measuring was already done.
+
+---
+
+## Anti-pattern note — circular self-verification (2026-08-04)
+
+Found by run 009, in my own work. I rewrote `plexpy/notifiers.py` with `encoding='utf-8-sig'` — correct for a
+sibling file that carries a BOM upstream, wrong for this one, which does not. That prepended `EF BB BF` and
+made the first hunk of a pull request a no-op edit to the header of the largest file in the diff.
+
+The verification is the point. I checked for exactly this, by running `head -c 3 notifiers.py | xxd`, saw
+`efbbbf`, and recorded "BOM preserved". I was reading back the bytes I had just written. The check could only
+ever confirm; it had no way to fail. The correct check — `git show upstream/nightly:plexpy/notifiers.py | head -c 3`
+— was one command away and would have shown the file never had one.
+
+**Generalised:** a verification that reads the artifact's own current state is not a verification. It must
+compare against an independent reference: upstream, a spec, a value derived by a different route, or a
+measurement taken before the change. "I looked and it is there" is worthless when *I* put it there.
+
+**Related, same session:** a device test went non-deterministic after a change — passing, then failing, then
+passing. The temptation was to re-run until green. Chasing it instead found a real pre-existing hazard
+(`stream.firstWhere` on an already-emitted stream) that the change had newly made load-bearing. **Flaky test
+results are findings.** A test whose outcome varies is reporting something true about the system.
+
+**Applied:** both are now explicit instructions in review prompts — one lens is asked to check the *operator's
+verification method*, not only the code, and intermittent results are to be treated as signal rather than
+retried.
+
+---
+
+## Anti-pattern note — exploration agents that echo source back (2026-07-28)
+
+Not a review run, but recorded here because it cost more than any review so far and the
+lesson generalises to how these fleets are prompted.
+
+A 4-agent "map the codebase" workflow was asked to **quote entire files back** in a single
+structured `report` string, so the operator could implement from the report. All four agents
+**stalled on all 6 retry attempts** (no progress for 180s each) and returned nothing:
+**~2.6M subagent tokens, 1174 tool calls, 44 minutes, zero output.**
+
+**Why it failed:** the deliverable was proportional to the input — an agent asked to reproduce
+several thousand lines verbatim produces an enormous single message and makes no incremental
+progress, which is exactly what the stall detector kills. Structured output made it worse by
+forcing it all into one string field.
+
+**Rules adopted:**
+1. **Never ask an agent to echo source back to you.** If you need exact file content, read the
+   file yourself — it is one tool call with no intermediary and no summarisation risk.
+2. Delegate agents that **act** (edit, verify, review) and return a **short** report, not agents
+   that **transcribe**. Output size should be roughly constant in the size of the input, not
+   proportional to it.
+3. Reserve the fleet for judgement-heavy work (finding defects, refuting claims, weighing
+   designs). Enumeration and retrieval are cheaper and more reliable done directly.
+
+---
+
+## Run 002 — Tautulli, push-relay dual transport (2026-07-28)
+
+| | |
+|---|---|
+| Repo / base | `Tautulli` @ snapshot `5862480` (pre-commit plumbing snapshot, second use) |
+| Change under review | Additive dual-transport for the Tautulli Remote App notifier: `push_token` column + migration, relay send path alongside the untouched OneSignal path, relay-based device validation, config + UI copy (8 files, ~145 insertions) |
+| Scale | Full fleet: 4 lenses (transport-selection, registration-and-official, migration-and-data, security-and-logging) + 3 critics |
+| Ground block | ~15 provenance-tagged lines, most **measured in this session**: the simplejson-vs-bytes serialization equivalence, the dbcheck migration verified on real SQLite, a 21-check cross-repo contract test, the widened `get_devices` filter, and the test-environment recipe (lib/ on path, setuptools<81, `cryptography` required or the code silently takes its unencrypted branch) |
+
+**Results:** 5 claimed → **4 survived** (12 verified-by-repro... *correction:* routes were 4 verified, 0 panelled, 1 escalated→killed, 0 environment). 16 agents, ~1.21M subagent tokens, ~32 min.
+
+- **Survivors → operator disposition: 4 TP / 0 FP.** One (MED, transient `-1` making a device permanently unselectable) and one LOW (unpaced revalidation sweep) had *already been fixed* by a parallel background session acting on the same issue the user deferred — the fleet independently confirmed both were real. One LOW (410 not persisted) was also fixed by that session; its second half (fall back to OneSignal on a dead relay token) is **not applicable in practice**: the new app sends `onesignal_id='onesignal-disabled'`, so a push-token device has no live OneSignal subscription to fall back to. One LOW (log injection via device `friendly_name`) I fixed here.
+- **Killed: 1** (MED, "empty `push_token` string kills the legacy shim"). Audited `killed[].why`: all three skeptics converged on the same defect — the finder's repro **monkeypatched `validate_onesignal_id`** to fabricate its "pre-change working" baseline, and the required input (`push_token=''` with `onesignal_id` omitted) is produced by no real caller. Sound kill; the ≥2-of-3 rule was not needed but the audit was cheap.
+- **Critic yield: 3 MED findings, and they were the most serious of the run** — none of the four lenses caught any of them:
+  1. **`_send_via_relay` had no `timeout`** while running on Tautulli's 2-thread shared notification pool, so a relay that accepts a connection and never answers would wedge *every* notifier and newsletter until restart. Two critics found this independently, one with a measured probe. Its sibling `validate_push_token` *did* set a timeout — on the disposable thread where it did not matter.
+  2. The rewritten `settings.html` registration note named the one host registration does **not** contact during the transition window (no shipped app sends `push_token` yet).
+  3. The relay's 3800-byte cap meets an **unbounded user-authored notification body**: a rendered body over ~2320 chars 413s permanently, where it worked on OneSignal. Measured envelope sizes by body length.
+- **Health signals:** reproduced:argued = 4:1, escalation 1/5 (the escalation correctly routed a bad finding to the panel that killed it). Precision is holding.
+- **FNs:** none known. *Revisit after the app-side workstream and staging integration.*
+
+**Lessons → applied:**
+1. **Critics are worth more than another lens.** Both runs now show the same pattern: lenses find per-field defects, critics find whole-system ones (thread-pool starvation, cross-repo copy that contradicts the code, an unbounded input meeting a fixed cap). Keep budgeting 3 critics even when trimming lens count.
+2. **A lens set aimed per-device/per-field will not find resource-exhaustion or liveness bugs.** Add an explicit "what does this do to the rest of the process when the new dependency misbehaves" lens for any change that introduces an outbound call, rather than relying on a critic to catch it.
+3. **Ground-block traps worked again:** "DO check that a transient failure can never mark a live device invalid" is what produced the confirmed MED, and the "must stay byte-identical" trap produced no false re-reports of the `.decode()` refactor.
+4. **Measured facts in the ground block paid for themselves twice** — the simplejson equivalence and the contract-test results stopped finders from re-litigating settled questions, and the test-environment recipe (the `cryptography` silent-fallback trap) is exactly the kind of thing that would otherwise produce a bogus "notifications are unencrypted" finding.
+
+---
+
+## Run 001 — Tautulli-Remote-Relay, initial implementation (2026-07-28)
+
+| | |
+|---|---|
+| Repo / base | `Tautulli-Remote-Relay` @ snapshot `0c3eb35` (dangling `commit-tree` object of the staged index — first use of the pre-commit snapshot mechanism) |
+| Change under review | Whole body: new Cloudflare Worker push relay (~19 files; router, FCM v1 client, quota Durable Object, schema, wrangler config, 25 tests) |
+| Scale | Full fleet: 4 lenses (quota-do-correctness, auth-and-crypto, http-contract, abuse-and-cost) + panels as routed + 3 critics |
+| Adaptation | First run of the project-adapted workflow (`repo` arg; agents self-provision detached worktrees via `git -C <repo> worktree add`) — watch the ENVIRONMENT route and preflight for adaptation bugs |
+| Ground block | ~20 provenance-tagged lines (FCM data-coercion, validate_only semantics, error-body shape, PEM/JSON escaping, wrangler vars, vitest-pool-workers env quirk, fetchMock double-invoke, DO id.name, ratelimit binding config; measured figures; 3 known traps) |
+| Comparator | The same tree was independently reviewed by a pre-adoption ad-hoc workflow (3 lens agents + single-verifier adjudication — a deliberately weaker gate). Head-to-head below when both complete. |
+
+**Results** (run `wf_839b7022-e1f`, 29 agents, ~1.68M subagent tokens, ~27 min wall):
+
+- **Claimed → routes:** 15 claimed → **14 survived**. Routes: 12 verified-by-repro, 3 argued→panel, **0 escalated**, **0 environment**. `base_sha` in the result matched the snapshot exactly — the pre-commit snapshot mechanism works.
+- **Survivors → operator re-verification: 14 TP / 0 FP.** Every survivor was a real defect; all were fixed. Highest-value: `/v1/notify` had no per-IP limit (token-hash-keyed guard bounds nothing when the attacker picks the token); any FCM 404 mapped to `410 UNREGISTERED`, which the Tautulli contract treats as "discard this token permanently" — a Google-side blip would have made every server drop its tokens.
+- **Killed: 1**, audited via `killed[].why` — a LOW consistency nit (burst-429 omits `rateLimits`). Kill rationale was sound; **no wrongly-killed defect**. (Notably the fix I applied for other reasons resolves it anyway.)
+- **Critic yield: 1 material find that no lens caught** — `SENDER_ID_MISMATCH` (FCM 403), the cross-project-token case the README explicitly promises to handle, was classified as transient, so a misconfigured relay would retry an undeliverable token forever. **Two of three critics found it independently.** Critic 1 also flagged the DO storage lifecycle as entirely untested — which was true and is now covered by a new `test/quota-do.spec.ts`. This supports METHOD's "highest-yield stage per token" claim.
+- **Health signals:** reproduced:argued ≈ 12:3 (healthy — finders reproduced rather than argued); escalation rate 0%. The ground block appears to have bought the precision the cheap gate is priced on (0 FP).
+- **FNs:** none known yet. *Revisit when the relay runs against real FCM in staging (Workstream A verification) and when the Tautulli server integrates against it.*
+
+**Ad-hoc comparator** (pre-adoption workflow, 22 agents, ~1.38M tokens, single-verifier gate): 14 confirmed, 5 rejected. **Substantial overlap** — both independently found the 410-mapping breadth, the junk-token/no-IP-limit hole, unbounded body parse, Content-Type/CORS laundering, quota-burned-on-failure, unguarded KV put, OAuth single-flight, and the alarm/`day: undefined` pair. Unique to the ad-hoc run: the **retired `[[unsafe.bindings]]` rate-limit shape** (proved with a decisive experiment: the documented `[[ratelimits]]` key is silently ignored under the pinned wrangler 4.35 — this one was worth the whole run, since it meant the limiters were on an undocumented passthrough). Unique to the fleet: **HEAD `/v1/health` 404** (traced to the app's actual existing reachability idiom — a cross-repo catch), **flush-before-persist double-write**, **enforced-mode burst-vs-cap interaction**, plus the SENDER_ID_MISMATCH critic find. Honest read at N=1: *both* found the critical issues; the fleet's differentiators were the critics and cross-repo reachability reasoning, and its 0-FP precision. The ad-hoc run's single-verifier gate did not visibly delete anything real here — but it *could* have, which is why it is retired.
+
+**Adaptation health:** the project-adapted `repo`-arg workflow behaved correctly on first use — preflight resolved the dangling snapshot SHA, all finders/skeptics/critics provisioned their own detached worktrees of the *target* repo (not the session repo), 0 ENVIRONMENT findings, and critic transcripts confirm worktree cleanup (`removed after review`). One residual: agents ran `npm install` per worktree (~30s each) since `node_modules` is gitignored — the ground block did document this, and it did not block repro-backed findings.
+
+**Lessons → applied:**
+1. **Ground-block traps got two things wrong, and the fleet caught both.** The block asserted FCM's dead-token signature as "404 NOT_FOUND with errorCode UNREGISTERED" — finders correctly showed the code's *matching* on bare 404 was too broad. It also framed count-before-send as an accepted trade-off ("do NOT re-report the inflation itself, but DO check…") — the "but DO check" clause is what surfaced the enforced-mode lockout. **Applied:** this validates SKILL.md's rule that a trap must never be a bare muzzle; keep writing traps with their "but DO check" half. Both facts are now corrected in the relay's ground block for future runs.
+2. **Toolchain state belongs in every ground block** for repos with gitignored dependencies (exact install command + timing), or findings skew toward `argued`.
+3. **Cross-repo consumers belong in `context`.** The HEAD-probe find came from a finder reading the *app's* existing reachability code — it was only reachable because `context` named the downstream consumers. Keep naming them.
+4. **Run both arms once per new adaptation, not routinely.** The comparator cost ~1.38M tokens to produce one unique high-value find; that is not repeatable value. Evidence-gated only from here.
