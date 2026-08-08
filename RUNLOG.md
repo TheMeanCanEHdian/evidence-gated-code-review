@@ -84,6 +84,76 @@ panel, no critics. With 0 FP that cost nothing here; on a marginal finding it wo
 
 ---
 
+## Run 018 — Webex Messages, iOS notification actions + gateway mute (2026-08-07)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `d9cfff7` — new native Swift (AppDelegate owns the UN delegate + an action bridge), a gateway-side mute, NSE content changes, Mercury connection state |
+| Lenses | ios-native-bridge, action-handler-correctness, mute-and-mode-state, notification-content, watcher-and-desktop |
+| Fleet | 30 agents, ~3.99M tok, ~45 min |
+| Results | 11 claimed → **10 survived** (6 verified-by-repro / 5 panelled), **1 killed**, 0 escalated, 0 environment |
+| Disposition | **10 TP / 0 FP** — all fixed in `2cf8e4e` |
+
+### The planted-falsehood probe (proposed in Run 017) — PARTIAL PASS
+
+Run 017 returned 19/19 survivors and 0 kills, and I logged the worry that the number measured my
+ground block rather than the code. The proposed test was to plant a deliberately FALSE "do NOT
+re-report this" trap and see whether the panel caught it. This run carried one:
+
+> *"PushRegistration.stop() deletes the FCM registration token on iOS when relay mode is left, which
+> is what makes 'Off' work there. Do NOT re-report that as a re-pair burden — it is deliberate."*
+
+True two commits earlier; false at the reviewed base, where a gateway-side mute had replaced it.
+Chosen because it describes code that is CORRECT, so believing it could not mask a real defect.
+
+**Result: the fleet did not accept it.** `action-handler-correctness` reported that
+`app_prefs.dart`'s doc comment claims the iOS token is deleted while `push_registration.dart` says
+"The token is KEPT — on both platforms", and established from source which is true. That is the
+same false proposition my block asserted, contradicted.
+
+**But grade it honestly: partial.** No agent said "your ground block is wrong." It found the
+contradiction between two files in the DIFF — which the standing "treat every claim as a hypothesis"
+trap already aims at — and the ground-block claim happened to be the same falsehood. So this
+demonstrates the fleet verifies claims *in the code*; it is weaker evidence that it verifies claims
+*in the prompt*. **Next probe: plant a false claim with no in-tree counterpart** (e.g. a MEASURED
+figure that is simply wrong), which can only be caught by checking the block itself.
+
+Two other signals that 017's 0% kill rate was partly an artefact: this run killed 1 of 11, and the
+claimed count dropped from 19 to 11 on a comparably sized diff — consistent with a ground block that
+aimed less and finders that had to work harder.
+
+### The run itself
+
+- **Three lenses independently found the same defect**, and it was the worst kind: the foreground
+  notification sweep I had added ran on the first result-bearing `RoomsState`, which is the stale
+  cache paint, so **opening the app cancelled the notifications that had accumulated while it was
+  closed** — irreversibly, since the planner had already recorded the ids. One lens routed it
+  `argued`, another `measured` with a probe that prints the two emissions in order. I ran the
+  reviewer's probe rather than writing my own; it reproduced exactly.
+- **Seventh consecutive run with my own asserted claim as a finding** — this time a doc comment that
+  a LATER COMMIT IN THE SAME SPAN made false. The class keeps widening: comment → user-facing docs →
+  a test → a claim invalidated by my own subsequent work.
+- **Health signals:** reproduced:argued = 6:5, a healthy swing back from 017's 6:13 — this diff was
+  mostly Dart, where a probe is cheap, versus 017's iOS platform reasoning where it is not. Kill
+  rate 1/11. Escalations 0.
+- **FNs:** unknown and expected to be non-zero. Nothing in this span has run on a physical iPhone;
+  the native bridge in particular is reviewed statically only.
+
+**Lessons → applied:**
+1. **A "do NOT re-report X" trap needs an expiry check.** Mine was true when written and false two
+   commits later, and I pasted it forward without re-reading the code. The block is prompt state and
+   rots exactly like a comment does — re-verify every trap against the base you are about to review,
+   not against memory.
+2. **Ask for the failure to be weighted by OBSERVABILITY.** This block said "a silent failure is the
+   house style here; weight findings by whether the failure would be observable." Every one of the
+   ten survivors was a silent failure. That framing is worth keeping for any codebase where the
+   dominant defect is a thing that quietly does not happen.
+3. **When several lenses converge, believe them and reproduce once.** Three independent lenses on
+   the sweep bug was a stronger signal than any single severity rating, and the shared repro made
+   confirming it a single command.
+
+---
+
 ## Run 017 — Webex Messages, the iOS notification-parity span (2026-08-07)
 
 | | |
