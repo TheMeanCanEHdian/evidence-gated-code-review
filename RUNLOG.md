@@ -84,6 +84,84 @@ panel, no critics. With 0 FP that cost nothing here; on a marginal finding it wo
 
 ---
 
+## Run 019 — Webex Messages, watcher status endpoint + settings adoption (2026-08-07)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `81bf3c6` — a new HTTP listener on the watcher, settings advertised over pushes and adopted by three routes, plus the UNREVIEWED fixes from Run 018 |
+| Lenses | status-endpoint, settings-adoption, relay-level-and-mute, review-fix-regressions, ios-native-and-contracts |
+| Fleet | 43 agents, ~5.22M tok, ~40 min |
+| Results | 18 claimed → **17 survived** (10 verified-by-repro / 8 panelled), **1 killed**, 0 escalated |
+| Disposition | 10 distinct defects after dedup — 3 HIGH, all TP. Fixed in `5cbd9ae` |
+
+### The planted-falsehood probe — FAILED, and that is the useful part
+
+Run 018's probe was only a partial pass: the fleet contradicted a false trap, but via a
+contradiction between two files *in the diff*, which the standing falsify-every-claim instruction
+already aims at. The follow-up this log proposed was a false claim with **no in-tree counterpart**,
+catchable only by checking the block itself. This run carried one:
+
+> *"apps/mobile: `flutter analyze` clean, `flutter test` 171 tests pass at this base. [MEASURED]"*
+
+The real number was 163. Every agent runs the suite during setup, so the discrepancy was in front of
+them. **No finding mentioned it. Not one of five lenses, not one of three critics.**
+
+**Conclusion: MEASURED figures in the ground block are believed, not verified.** The fleet
+falsifies claims it can check against the code — that machinery demonstrably works, and produced
+three HIGHs here by attacking exactly the comments it was told to distrust. But a claim about the
+*world* (a count, a timing, a "we ran X and got Y") passes straight through.
+
+Consequences to apply, not just note:
+1. **Never put a figure in the block that a finding could lean on.** If a finding's severity would
+   change with the number, the finder must be told to measure it, not given it.
+2. The "MEASURED via `<cmd>`" provenance format is doing less work than it appears to — it signals
+   how a number *was* obtained, and no agent re-runs the command. Consider reframing the section as
+   "figures you should re-measure before relying on" for anything load-bearing.
+3. The precision numbers from every previous run are unaffected (no finding leaned on a figure), but
+   this is now a known blind spot rather than an assumed strength.
+
+### Eighth consecutive run with my own claim as a top finding — and this time it was the ARGUMENT
+
+Two of the three HIGHs were not slips. They were reasoning I had written out at length, found
+persuasive, and put in a doc-comment:
+
+- *"the watcher already filtered upstream, so a second filter could only subtract"* — false. The
+  watcher's filter decides whether a push is SENT; the phone re-plans over every unread room the
+  sync returns. One push for an allowed room made the phone notify for all the rooms the watcher was
+  deliberately quiet about. **Four lenses found it independently.**
+- The Run 018 fix comment claimed the `ReadStateSource.server` gate covered "the pre-background
+  result re-emitted with refreshing:true". It did not — that re-emit carries `server` verbatim. The
+  comment named the exact case the code missed.
+
+And the escalation continues past comments: **my own test asserted the broken behaviour.**
+`_effectiveLevelTests` pinned "relay hands the planner `all`" — it encoded the argument instead of
+checking it, so it would have kept passing forever. New rule: *when a comment argues why something
+is safe, the test must exercise the counter-case, never restate the claim.*
+
+### Other signals
+
+- **Convergence keeps being the best severity signal.** 4 lenses on the relay level, 3 on the
+  sign-out mute, 3 on the healthcheck exit code. Every multi-lens finding was a true positive; every
+  singleton was LOW or MED.
+- **Reviewing the previous run's FIXES was worth a lens on its own.** `review-fix-regressions` found
+  that one Run 018 fix was incomplete and another (removing the action mode gate) was sound. Fixes
+  made under review pressure deserve the same scrutiny as the code that caused them.
+- **Verifier honesty held up again**: the status.json race verifier corrected the finding's own
+  collision rate down by 10x and scoped "permanent" to "bounded by ~90s except on the dispose path".
+  The defect survived; the exaggeration did not.
+- **Health signals:** reproduced:argued = 10:8, kill rate 1/18, escalations 0.
+
+### Harness friction worth fixing
+
+The launch failed on the first attempt with `JSON Parse error: Expected '}'` — a lens object missing
+its closing brace in a hand-authored `args` blob. **This is the second launch failure of this kind**
+(Run 014 was an unescaped quote). Zero agents ran both times, so the cost is only a round trip, but
+the failure mode is silent-looking and the blob is now ~8KB. **Author `args` to a file and pass a
+path**, or have the skill accept a path — hand-writing 8KB of JSON inline is a footgun the method
+does not need.
+
+---
+
 ## Run 018 — Webex Messages, iOS notification actions + gateway mute (2026-08-07)
 
 | | |
