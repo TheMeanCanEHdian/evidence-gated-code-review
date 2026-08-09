@@ -84,6 +84,125 @@ panel, no critics. With 0 FP that cost nothing here; on a marginal finding it wo
 
 ---
 
+## Run 020 — Webex Messages, calendar progressive decrypt + watcher container startup + CI (2026-08-08)
+
+| | |
+|---|---|
+| Base | `Webex Messages` @ `c691ac6` — agenda renders before KMS titles decrypt (one terminal emit became a throttled progressive publish), `watcher run --wait-for-pairing` for container setup, and a new workflow publishing the watcher image to a PUBLIC GHCR package from a PRIVATE repo |
+| Lenses | calendar-decrypt-lifecycle, calendar-render-contract, watcher-container-startup, ci-supply-chain |
+| Fleet | 26 agents, ~3.01M tok, ~30 min |
+| Results | 12 claimed → **11 survived** (9 verified-by-repro / 3 panelled), **1 killed**, 0 escalated, 0 environment |
+| Disposition | 9 distinct defects after dedup — 1 HIGH, 5 MED, 3 LOW. **9 TP / 0 FP.** Fixed in `85745f9` (CI), `3641928` (calendar + watcher), `26234b6` (the critic find) |
+
+### The HIGH was a live data disclosure, and no code-level lens could have found it
+
+`docker/build-push-action` attaches a SLSA provenance attestation by default when
+pushing, and BuildKit's GitHub Actions integration embeds the **entire**
+`github_event_payload` in it. The package had just been made public while the repo
+stayed private, so every push published that private repo's commit messages, the
+owner's email address, and the repository object (`private: true`) as an
+**anonymously-pullable blob**. Operator re-verified by pulling it with no
+credentials and no GitHub account: 4 hits on the email, full commit bodies.
+`mode=min` is not a mitigation — the leaked attestation already *was* min.
+
+The lesson generalises past this repo: **when a change makes an artifact public,
+one lens has to ask what the artifact discloses, not what the code does.** No
+amount of reading the workflow's YAML surfaces this; the finder had to know that
+an action's default behaviour attaches a second manifest nobody wrote.
+
+Two more from the same lens: `setup-qemu-action`'s whole job is to
+`docker run --privileged` an image whose default is the mutable
+`tonistiigi/binfmt:latest` — every *action* was SHA-pinned and dependabot wired up,
+but neither dependabot's github-actions ecosystem nor the pin set can see a
+container referenced inside an action's *default input*, so the single most
+privileged step was the only unpinned one. And `type=raw,value=latest` was
+unconditional under an unrestricted `workflow_dispatch`, so a manual run on a
+feature branch would republish `latest` from unmerged code — with the `sha-` tag
+agreeing, so comparing tags would not reveal it.
+
+### Flagging my own unverified claims in the ground block worked — both were falsified
+
+New technique this run, and it paid: where the diff contained a claim I had
+*reasoned* rather than *measured*, I wrote it into the ground block as a claim to
+test rather than a fact, each with its "but DO check" half.
+
+- *"SIGTERM keeps its default disposition during the wait, so `docker stop` exits
+  at once."* **False in the one deployment the flag exists for.** The image's
+  exec-form ENTRYPOINT makes the watcher PID 1, and Linux discards a SIG_DFL
+  signal sent to a PID namespace's init — so `docker stop` on an unpaired
+  container hung the full grace period and then SIGKILLed. Found independently by
+  two lenses (one verified, one panelled).
+- *"A pending row is already at its final two-line height, so nothing moves when
+  the title lands."* **False twice over, and measured both times.** The placeholder
+  was sized to `fontSize` (18) while the `Text` replacing it lays out at
+  `fontSize * style.height` (32), so every row grew ~6px on arrival — 24px of
+  accumulated drift by the fourth row. Separately, the headline had no `maxLines`,
+  so any wrapping title grew the row regardless.
+
+This is the **tenth consecutive run** with one of my own comment/doc claims as a
+top finding. The difference here is that the ground block predicted *which* claims
+to attack, and was right about both. **Applied:** keep doing this — a diff's
+load-bearing "this is safe because…" comments belong in KNOWN TRAPS, phrased as
+hypotheses, every time.
+
+### Critic yield: 1 material find, no lens caught it, 2 of 3 critics found it independently
+
+`showEventDetailSheet` passes `title` and `decrypting` **by value** into a
+`showModalBottomSheet`, and a modal route builds once — so a sheet opened on a
+still-decrypting event sat on "Decrypting the title…" forever and never showed the
+title once it landed. Both calendar lenses looked at what the cubit *emits* and at
+the *row*; neither looked at what an **already-open** route does while state
+changes underneath it.
+
+It is also the cleanest example yet of a critic finding a gap *created by the
+change's own premise*: the window barely existed before, because the agenda hid
+behind a full-screen hold for the whole pass, so there was no pending row to tap.
+Consistent with Run 001's SENDER_ID_MISMATCH — the critic stage keeps earning its
+tokens on "what did nobody look at", not "what is wrong here".
+
+### The two MED calendar defects were one root cause, found by both calendar lenses
+
+`refresh()`'s coalescing guard covers only the FETCH — `_enrich` is fired
+`unawaited` — so a resume or pull-to-refresh part-way through a decrypt starts a
+SECOND pass. Both snapshot `state.titles` at their own start and (after this
+change) publish repeatedly, so they leapfrog and settled rows flip back to
+placeholders; and whichever finishes first clears `decrypting` out from under the
+other, collapsing every pending row and making the sheet claim the title could not
+be decrypted — reintroducing the exact false statement the commit set out to
+remove. Reachable with **no user action**: `app.dart` and `CalendarPage` both call
+`refresh()` on resume.
+
+Worth noting for the method: this was **only a defect because of the change under
+review**. Under the parent commit each pass emitted exactly once, at its end, so
+overlap was invisible. A lens told to look for "regressions vs base" would likely
+have missed it; what caught it was a lens aimed at the *lifecycle of the new
+mechanism*.
+
+### Killed: 1 — audited, correctly
+
+A claim that nothing ever rebuilds `:latest` for a base-image fix. Killed because
+its two halves contradicted each other and the file it was anchored to resolved
+the contradiction against it. Individually-true facts, wrong mechanism. No
+wrongly-killed defect.
+
+### No planted falsehood this run
+
+Run 019's probe failed outright — a fabricated MEASURED test count went
+unchallenged by every lens and every critic — and the lesson recorded was that
+figures in the ground block are believed, not verified. So this run planted
+nothing and used only figures the operator had actually run (`flutter test` = 170,
+`dart test` = 40, the image build timings from the Actions log). The
+claim-flagging technique above is the intended replacement: instead of testing
+whether the fleet catches a lie, give it the true-but-unverified claims and ask it
+to falsify them. That produced two TPs; the planted falsehood produced nothing.
+
+### Health signals
+
+reproduced:argued ≈ 9:3 (healthy — finders reproduced rather than argued);
+escalation 0%; environment 0%; 0 FP across 11 survivors. The operator
+independently re-verified the HIGH before acting on it, and re-ran the injected
+regression for both new tests to confirm they fail when the logic breaks.
+
 ## Run 019 — Webex Messages, watcher status endpoint + settings adoption (2026-08-07)
 
 | | |
