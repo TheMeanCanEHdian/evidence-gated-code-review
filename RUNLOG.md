@@ -32,6 +32,66 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 024 — Webex Messages, video sending (2026-08-11)
+
+| | |
+|---|---|
+| Target | `0d96b1e` + `a99595a` — video attachments for the chat/thread composers: bytes-XOR-path through the shared HTTP layer, a new upload timeout, a size gate, ContentCache bookkeeping |
+| Shape | Full bundled workflow. 6 lenses: release-vs-debug, upload-failure-paths, http-layer, content-cache, platform-media, claims. Ground carried **6 named suspicions** plus two bugs I had already found and fixed, flagged as "check the fixes are complete" |
+| Fleet | 48 agents, ~5.76M tok, ~37 min |
+| Results | **28 claimed → 23 verified / 5 panelled → 11 distinct bugs after dedupe, 0 FP.** 9 fixed in `5df6b0a`, 1 fixed pre-review, 1 deliberately deferred (247 mobile + 192 core tests green) |
+
+**Two of the eleven were regressions to the code the change was supposed to leave alone.** Swapping
+`pickMultiImage` for `pickMultipleMedia` turned a filtered image chooser into a browse-every-document one:
+`useAndroidPhotoPicker` defaults to false, and on that path image_picker builds `ACTION_GET_CONTENT` with
+`setType("*/*")` plus a `CONTENT_TYPE` extra that is **not** `EXTRA_MIME_TYPES`, so Android ignores it. I
+verified it myself in the pinned plugin source before fixing. The API that looked like the tidy one-call
+answer was the trap, and the "lazy" instinct to use it is exactly what a review is for.
+
+- **The second regression had the same root and a worse consequence.** `XFile.mimeType` is ALWAYS null on
+  mobile (both platforms construct `XFile(path)` with no MIME), so the FILENAME was the sole classifier —
+  and I had made it decide the MEMORY STRATEGY. A clip with an extension outside my six (`.mpg`, `.mts`,
+  `.wmv`) fell to the `image/jpeg` default and was read whole into the heap AND uploaded as an image. Fixing
+  the first regression fixed this structurally: separate routes mean the CALLER knows what it asked for, so
+  nothing infers it. **A fix that removes the inference beats a longer extension list**, which is what I
+  would have written if the lens had reported only the symptom.
+- **A test of mine passed with its own fix removed.** I asserted `throwsA(isA<TimeoutException>())` for the
+  timeout scoping — but BOTH timeouts throw that type, so only elapsed time distinguishes them. Caught it
+  only because I run the falsification step; rewrote it to assert duration and confirmed it fails. **The
+  falsification pass earns its keep on the tests, not just the code** — this is the second run where it
+  caught a test that would have silently protected nothing.
+- **The fleet found a fix I had shipped one commit earlier and not extended.** `ChatCubit.send` grew a
+  lost-response reconcile in `18388be`; `sendAttachment`, the function this change rewrote, had none — and an
+  upload runs for minutes, so the "succeeded but lost its response" case is far LIKELIER there, with a
+  100 MB duplicate as the cost. `ThreadCubit` had no reconcile at all. Also mine to notice and didn't: the
+  reconcile's fixed 2-minute window would have REJECTED the message a 9-minute upload created.
+- **Suspicion 1 (asserts stripped in release) produced no survivor**, which I read as the fleet judging an
+  internal-programming-error assert acceptable. Not every flagged suspicion pays; the cost of flagging it was
+  a fraction of a lens.
+- **Critic/lens yield on things I explicitly said were out of scope**: the ground block excused "no inline
+  playback (it would need downloading the whole clip)" — and three lenses independently pointed out the CHIP
+  path may already do exactly that, because `_load` falls through to a full GET when HEAD carries no
+  content-type. **An out-of-scope justification is a claim, and claims get checked.** I fixed the sender half
+  (`seedNotImage`) and deferred the receiver half with the reason recorded.
+
+**Lessons → applied:**
+1. **When a change swaps one library call for a "more general" one, read the platform code that call
+   generates.** Both regressions here came from one substitution that looked strictly better at the Dart
+   API level and was worse two layers down. Added to my pre-review habit: name the substitution in the
+   ground block so a lens is pointed straight at it.
+2. **Falsify the TESTS, not only the fixes.** A test whose assertion is satisfied by both the buggy and the
+   fixed behaviour is worse than no test — it reads as coverage. Asserting on the observable that actually
+   differs (here, duration) is the fix.
+3. **A ground-block exclusion needs its reasoning checked like any claim.** "Out of scope because X would be
+   expensive" invites a lens to ask whether the shipped code already pays X. Two runs in a row the ground
+   block's own justifications have been where findings came from.
+4. **When a feature widens what an existing shared path can carry, re-examine that path\'s bounds.** Video
+   did not change ContentCache\'s download logic; it changed the maximum SIZE that logic can be handed. The
+   defect was in unmodified code, reachable only because of the new producer — the same shape as Run 023\'s
+   store finding, and now the third time this pattern has appeared.
+
+---
+
 ## Run 023 — Webex Messages, local sections for the rooms list (2026-08-11)
 
 | | |
