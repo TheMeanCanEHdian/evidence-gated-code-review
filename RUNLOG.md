@@ -32,6 +32,61 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 025 — Webex Messages, video playback + image dimensions (2026-08-11)
+
+| | |
+|---|---|
+| Target | Four commits: `video_player` playback for received clips, and an image's intrinsic size read from a ranged GET so a bubble reserves its height before the pixels arrive. Both rest on one live measurement (`--step rangeprobe`) that FALSIFIED an earlier probe of mine |
+| Shape | Full bundled workflow. 6 lenses: header-parser, cache-protocol, widget-wiring, video-player, http-and-probe, claims. Ground carried **6 suspicions** plus three bugs I had already found by self-interrogation, flagged as "check the fixes are complete" |
+| Fleet | 84 agents, ~10.4M tok, ~74 min |
+| Results | **31 claimed → 13 verified / 11 panelled / 7 escalated → 21 survivors → 8 distinct bugs, 0 FP.** All 8 fixed in `3cddc92` (289 mobile + 201 core green) |
+
+**The pre-review self-interrogation caught three bugs, and one of them was fatal to the feature.** Before
+launching, the operator asked "anything you are unsure of?" — which surfaced (a) the placeholder used
+`AspectRatio` where `Image` uses `constrainSizeAndAttemptToPreserveAspectRatio`, so a small thumbnail
+reserved MORE than the image takes; (b) `_sizes` written outside the `isLive()` guard, reintroducing the
+unbounded-map bug Run 024 had just fixed in the same file; and (c) **the feature was entirely INERT** — a
+`FutureBuilder` rebuilds only on its future's state changes, so `sizeOf` was read once, before the probe
+finished, and the reserved height was always the fallback. **Ask before you spend the fleet.** Three bugs
+for three questions, at a fraction of a review's cost, and (c) would have made every other finding moot.
+
+- **Six lenses independently found the ONE thing that still broke it.** `Image.memory` decodes
+  ASYNCHRONOUSLY, and until the codec yields a frame `RenderImage` lays out at `constraints.smallest` — so
+  the correctly reserved box collapsed to **0x0** for the whole decode and snapped back, a BIGGER
+  displacement than the placeholder being replaced. Convergence at that rate is the signal that a finding is
+  structural rather than a lens's pet theory.
+- **A HIGH finding nobody would have guessed: EXIF.** Flutter's decoder APPLIES orientation, so raw SOF
+  dimensions are the TRANSPOSE for orientations 5–8 — i.e. every portrait phone photo, the commonest chat
+  attachment, would have reserved a landscape box. Wrong-shape is worse than no-shape. This is the class of
+  defect no amount of self-interrogation finds: it needs someone to know that Flutter rotates on decode.
+- **Two of my doc claims were measured false, not argued false.** "Nothing reflows when the pixels land" and
+  "final height from the FIRST frame" — the second is unfixable by construction (the first paint precedes the
+  probe), so the honest correction was to restate what the feature actually buys: one early resize instead of
+  one late one. **A claim that cannot be made true must be rewritten, not defended.**
+- **My suspicion 3 was FALSIFIED by reading the pinned source**: `VideoPlayerValue.aspectRatio` guards zero
+  and negative and returns 1.0, so a malformed clip cannot break layout. Cheap to flag, cheap to kill.
+- **I shipped 3 of 6 video tests and named the gap.** The three disposal tests hung inside
+  `VideoPlayerController.dispose` against a fake platform. The leak itself was reproduced by three lenses with
+  their own harnesses and the fix is the standard pattern — so it is fixed, but by inspection. **A test whose
+  mechanism the author cannot explain is worse than an acknowledged gap**, because it reads as coverage.
+  Recorded in the test file's own doc comment rather than in a commit message nobody re-reads.
+
+**Lessons → applied:**
+1. **Self-interrogate BEFORE spending the fleet, every time.** Formalised: the pre-review step is now "list
+   what I am unsure of, check what I can check myself, put the rest in the ground block." This run it paid
+   three bugs, one of them feature-fatal, for three questions.
+2. **A feature can be inert and still pass every test of its parts.** `imageSizeFromHeader` was correct, the
+   cache recorded correctly, the placeholder sized correctly — and nothing rebuilt the widget, so the whole
+   chain did nothing. Added to my checklist: for any value produced ASYNCHRONOUSLY and consumed in a build,
+   name what triggers the rebuild, and test that trigger specifically rather than the value.
+3. **When a fix cannot make a claim true, rewrite the claim.** Two doc sentences here were unfixable as
+   written. Restating what the change actually delivers is a real fix; leaving an aspirational sentence is a
+   future finding.
+4. **Say which fixes are unpinned, in the code.** Three of eight are inspection-only. That belongs where the
+   next reader is (the test file), not only in a commit message.
+
+---
+
 ## Run 024 — Webex Messages, video sending (2026-08-11)
 
 | | |
