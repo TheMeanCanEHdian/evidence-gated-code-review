@@ -208,6 +208,86 @@ first step of reading a result, not an afterthought — the raw survivor count o
 
 ---
 
+## Run 022 — Webex Messages, thread-draft carry-over + ContentCache scroll fix (2026-08-11)
+
+> **Reconstructed retroactively on 2026-08-11**, after the operator asked whether the log had been kept.
+> Metrics and finding titles come from the workflow output still on disk (`w3bwyknka.output`), not from
+> memory; the "lessons" are inferred from that output plus the fix commit. Written after Runs 023–025, which
+> is why it appears out of sequence in the history of this file.
+
+| | |
+|---|---|
+| Target | `6adb8b2` — a chat composer draft that follows you into a thread and returns unsent, plus the ContentCache `isSettled` fix for the "scrolling snaps back" bug on image bubbles |
+| Shape | Full bundled workflow |
+| Fleet | 34 agents, ~4.52M tok |
+| Results | **14 claimed → 8 verified / 6 panelled → 13 survivors → 8 distinct, 0 FP.** Fixed in `5059acd` ("Fix eight review findings; the thread draft shipped broken") |
+
+**TWO HIGH findings, both on the same feature, both saying it did not work at all.** The thread draft was
+never handed back to its own chat: `takeThreadDraft()` ran BEFORE the thread's `dispose()` stashed it, so the
+draft was lost — and then collected later by a DIFFERENT room's composer. The feature's entire promise
+("comes back unsent", in the commit subject) was false on the happy path.
+
+- **The premise was the bug**: `await context.push` completes BEFORE the popped route's `State.dispose`. A
+  dispose-time write can never be read by the code that awaited the push. The fix moved the stash to a
+  composer listener and scoped it by roomId; both halves are now pinned by tests, one of which drives the
+  real `ThreadPage` (added later, in `bb011e4`, after the same feature broke a SECOND time).
+- **Four more findings were EDIT-mode interactions nobody would have enumerated by hand**: opening a thread
+  while editing stole the edit source and left the chat stuck in edit mode; leaving a thread mid-edit dumped
+  the edited message's markdown into the chat composer; a PEEKED chat drained the stash into its read-only
+  composer, destroying the draft. A feature that moves text between two composers has a combinatorial surface,
+  and the fleet enumerated it.
+- **Two ContentCache findings on code the diff barely touched**: the settled fast path never promoted the LRU
+  entry, so the image ON SCREEN was the first evicted and re-downloaded — re-flashing the very placeholder the
+  fast path existed to remove; and a stale FAILING load deleted the newer successful entry, because the guard
+  compared `containsKey` rather than future identity.
+- **A comment of mine was false again** (`widget.decrypting` "seeds the very first frame" — it was dead code),
+  and separately the `containsKey` guard's comment described identity checking it did not do.
+
+**Lessons → applied:**
+1. **A feature whose core promise is "it comes back" needs a test that goes away and comes back.** Unit tests
+   of the stash passed while the round trip was broken. The widget-level test came only after the second
+   break.
+2. **Ordering assumptions about the framework are premises, not knowledge.** `await push` vs `dispose` is now
+   pinned by an explicit test so the assumption cannot rot silently.
+
+---
+
+## Run 021 — Webex Messages, notification unread counts + NSE (2026-08-10)
+
+> **Reconstructed retroactively on 2026-08-11** from `wps8ijhjc.output`, same caveat as Run 022 above.
+
+| | |
+|---|---|
+| Target | `5a17543` — showing everything still unread in a notification rather than only what arrived this pass, plus the iOS NSE's "+N more" line |
+| Shape | Full bundled workflow |
+| Fleet | 20 agents, ~2.70M tok |
+| Results | **10 claimed → 9 verified / 1 panelled → 10 survivors → 7 distinct, 0 FP.** Fixed in `0dbf74c` ("Fix seven review findings, five of them my own regressions") |
+
+**The headline finding was a regression I had just introduced, in the line a user reads most.** Making the
+notification show the unread COUNT put that count into `NotificationCompat`'s `contentText` — which is the
+collapsed AND heads-up line, while InboxStyle only supplies the expanded view. So every room with a second
+unread message showed a number instead of the message. Five of the seven fixes were my own regressions from
+the change under review.
+
+- **The count itself was wrong in three of the survivors** (dupes of one bug): `unreadCount` was the count
+  within the `max: 10` fetch window, not the true unread total, so a busy room under-reported on both
+  platforms. That produced `unreadCountIsFloor` — and the fleet then found that the floor flag was true
+  whenever a room's whole history fit the window, so a brand-new room with two unread read "2+".
+- **A swallowed failure that logs at FINE is invisible**: `cancelRoom`'s new catch logged below the app's INFO
+  root level, so a systematically failing cancel would never appear in any sink. Two lenses found it
+  independently. Worth generalising: in this repo, FINE is not a log level, it is `/dev/null`.
+- **The iOS NSE double-reported the count** on a thread reply whose fetch yielded no text or files
+  ("↳ 10 unread messages +9 more"), and the new `count` payload key was the only cross-language NSE key NOT
+  pinned by `nse_contract_test` — a rename would have silently dropped "+N more" with no failing test.
+
+**Lessons → applied:**
+1. **When a change adds a NUMBER to a user-facing surface, check every rendering of that surface.** Collapsed,
+   heads-up and expanded are three different views and only one of them was looked at.
+2. **A new cross-language payload key gets pinned by the contract test in the same commit.** The NSE contract
+   test exists precisely because the two sides cannot share a constant.
+
+---
+
 ## Run 013 — webex-push-gateway, hand-orchestrated arm (2026-08-07)
 
 | | |
@@ -999,6 +1079,14 @@ were acted on immediately and thoroughly, and the meta-record was skipped every 
 more interesting. That is exactly the failure mode this file exists to resist.
 
 **Applied:** entries below. No process change claimed, because a claim without a mechanism is what failed here.
+
+> **Recurred again (2026-08-11), and the shape is now clear.** Runs 021 and 022 went unlogged while their
+> findings were fixed thoroughly and immediately; Runs 023–025 in the same session WERE logged. The difference
+> is not diligence or elapsed time — it is that 023–025 were logged in the same turn as the fix commit, while
+> 021 and 022 were each followed straight into the next feature request. The operator again had to ask. Both
+> entries were recoverable only because the workflow outputs were still in `/private/tmp`, which is luck, not
+> a process. **Mechanism, stated so it can be checked: the RUNLOG entry is part of the fix commit's turn — if
+> a review's findings are being committed, the entry lands before the next user request is taken up.**
 
 > **Superseded in part (2026-08-05).** The "five days" framing in this entry's title and opening is a
 > mis-diagnosis: the same failure recurred *one turn* after this section was written. Elapsed time is not the
