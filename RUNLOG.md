@@ -32,6 +32,67 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 023 — Webex Messages, local sections for the rooms list (2026-08-11)
+
+| | |
+|---|---|
+| Target | `0c0f99d` — device-only named sections (grouping) for the mobile messages list: new pure model + grouping, a picker sheet, list interleaving, a persisted `room_sections` doc, sign-out wipe |
+| Shape | Full bundled workflow. 6 lenses: undo-and-toast, state-lifecycle, persistence, list-rendering, sheet-and-tile, claims. Ground block carried **5 named suspicions of my own** as hypotheses to confirm-or-falsify |
+| Fleet | 37 agents, ~4.69M tok, ~37 min |
+| Results | **16 claimed → 12 verified / 1 panelled / 3 escalated → 5 distinct bugs after dedupe, 0 FP.** Critics added 3 more. All fixed in `2f471ff` (229 mobile + 186 core tests green) |
+
+**Six of the twelve survivors were the same bug.** Every lens found the Undo defect from its own angle
+(undo-and-toast, state-lifecycle, persistence, list-rendering, sheet-and-tile, claims). Dedupe is now the
+first step of reading a result, not an afterthought — the raw survivor count overstated the finding count
+2.4x. Convergence is still signal (Run 002, Run 013), but it inflates the number the operator reports.
+
+- **The headline finding was one I had pre-flagged, and the fleet made it strictly worse than my guess.**
+  I suspected a second move inside the toast's 6s window would be reverted by Undo. The fleet reproduced
+  that *and* went to forui's source to show the 6s is not a bound at all: `ToasterStack.onTap` sets
+  `_autoDismiss = false`, so a stray tap on the toast body pins it up indefinitely, and `FToasterStyle.max`
+  is 3, so three toasts stack with conflicting snapshots. **Pre-flagging a suspicion did not make the lens
+  lazy — it made it go deeper than I had.** Third consecutive run where this technique paid.
+- **One of my five suspicions was FALSIFIED, and that was the whole killed set.** I thought
+  `_hydrateSections` needed a generation guard; three finders independently killed it. The real lifecycle
+  hole was somewhere I had not looked — the three *mutators* had no `_paused` entry gate, and the Undo
+  toast lives in the app-level `FToaster` **above** the router while the rooms branch stays mounted in the
+  `IndexedStack`, so a post-sign-out tap rewrote the doc the sign-out wipe had just deleted. Right instinct
+  ("there is a lifecycle hole"), wrong location. Worth naming: a suspicion that points at the wrong line
+  still earns its place in the ground block, because the lens that falsifies it is already in the right file.
+- **A critic found the root cause under the whole class.** `FileSyncStateStore.writeJson` used ONE temp path
+  per key — atomic against a crash, not against itself. Two overlapping writes both write it from offset 0
+  and the survivor is a byte-mix that `readJson` swallows as `null`, i.e. the doc silently gone. The critic
+  reproduced it with a byte-for-byte mirror of the seven lines (200 trials, 175 corrupt) and cited
+  CLAUDE.md's own record of this exact bug being fixed in the watcher's `status.json`. **The defect was in
+  a file the diff never touched**, reachable only because sections became the first store key written from
+  a tap handler. Fixed in the shared store, not in the caller.
+- **Two more of my own false claims**, continuing the streak to 13 runs. `restoreSections`' doc said undo
+  was "exact by construction" — taking the whole value is precisely what made it inexact. And I claimed a
+  `fromJson` throw would hang the rooms spinner; the caller catches, so it would instead silently discard a
+  good grouping. Both were confidently written and both were backwards.
+- **Critic yield: 3 of 8 fixes** (store temp path, `_saveSections` ordering, the "Everything else" name
+  collision), plus a falsification that saved re-chasing my suspicion 4 (a widget probe proved
+  `ListView.separated`'s `itemBuilder` context is the SliverList's own element, so the pick cannot be
+  dropped by list churn — and that this is the mechanism behind the post-sign-out Undo, not a separate bug).
+
+**Lessons → applied:**
+1. **Dedupe survivors before reporting a count.** 12 survivors were 5 bugs. Added to my reading procedure:
+   group by (file, mechanism) first, then report distinct findings with the lens-convergence count as
+   evidence of severity rather than as separate items.
+2. **Pre-flagging suspicions is now standard, including the ones I expect to be wrong.** 5 flagged → 1
+   confirmed-and-deepened, 1 falsified-but-adjacent-to-a-real-bug, 1 falsified with a probe, 2 answered as
+   documentation gaps. The falsified ones cost a fraction of a lens and bought certainty.
+3. **When a new caller changes a shared component'''s access pattern, review the shared component.** Sections
+   did not modify `sync_state_store.dart`, but they were its first tap-frequency writer — which is what
+   made a latent bug reachable. Added to my ground-block habit: name the access pattern the change
+   introduces, not just the files it edits.
+4. **A fix that deletes the mechanism beats a fix that guards it.** Undo no longer captures a snapshot at
+   all, so the stale-snapshot class is structurally gone rather than defended. I could not write a
+   falsification test for it (there is nothing left to remove), and said so plainly instead of implying
+   the same verification the other four fixes got.
+
+---
+
 ## Run 013 — webex-push-gateway, hand-orchestrated arm (2026-08-07)
 
 | | |
