@@ -32,6 +32,55 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 026 — Webex Messages, video poster frames (2026-08-11)
+
+| | |
+|---|---|
+| Target | `8948c19` + the uncommitted poster-cache work: the video bubble's still is an ExoPlayer paused at frame 0, with a 3-controller budget, park-don't-dispose caching, and a spinner. Four rounds of on-device feedback had already reshaped it |
+| Shape | Full bundled workflow. 6 lenses: poster-cache lifecycle, widget-state, sender-path, sniffer, test-quality, claims. Ground carried 3 pre-flight suspicions of mine |
+| Fleet | 49 agents, ~6.5M tok, ~31 min |
+| Results | **25 claimed → 18 verified → 24 survivors → 9 distinct bugs.** All 9 fixed (309 mobile + 201 core green) |
+
+**The HIGH was my own suspicion #2, and it was worse than I predicted.** I flagged "`clearVideoPosters()` on
+backgrounding may dispose a controller that is still rendered" as a maybe. It is not a maybe: backgrounding
+does not unmount the chat, `VideoPlayer` throws when handed a disposed controller — and **Flutter strips
+asserts in release**, so instead of the loud failure I imagined, the render object survived with no size and
+the 180×120 tile became a **100000px row** in a `reverse: true` list. Six lenses reproduced it independently.
+The fix parks-and-condemns instead of disposing, and `release()` finishes the job.
+
+- **Flagging a suspicion is not the same as checking it.** I listed this one and launched anyway. Had I spent
+  five minutes reading `VideoPlayer.build`, I would have found it for free — Run 025's own lesson, applied
+  only halfway. The lesson generalises: a suspicion I can settle by READING is not ground-block material.
+- **A test can pass with its fix reverted and still read as coverage.** My "two widgets on the SAME video"
+  test unmounted BOTH holders before asserting, so it never created the situation its own name described —
+  it passed with the refcount reverted to a set. Two lenses caught it. Rewritten to keep one holder mounted
+  throughout, and **verified to fail** against the old behaviour before I believed it.
+- **The sender path had the same class of bug as the review before it.** `bytes != null` was standing in for
+  "is an image", so a photo over the 12 MB streaming threshold — queued as a path — was seeded as a NON-image
+  and the sender's own picture rendered as a chip. Deciding by content type is the fix; the smell is a
+  proxy variable that is *usually* equivalent to the thing you mean.
+- **Three findings were false claims of mine, again.** `FINDINGS.md` still said "neither is built" of the
+  poster and cited an API I had deleted; a comment and a test both asserted video_player "registers no
+  lifecycle awareness" when it installs `_VideoAppLifeCycleObserver` (which pauses AND auto-resumes — ours
+  wins only because it registers first); and CLAUDE.md called the player "the only thing on the device that
+  can produce a frame", generalising one Android device and one MP4. Claims are now their own lens and they
+  keep paying.
+
+**Lessons → applied:**
+1. **Settle by reading what can be settled by reading.** A pre-flight suspicion about code I can open is not a
+   ground-block item — it is a five-minute task I am deferring at fleet prices. The ground block is for what
+   only measurement or divergent lenses can decide.
+2. **Verify a new test fails without its fix — as a step, not a habit.** I now revert the fix, run the test,
+   and paste the failure before I count it as pinned. Two of this run's findings were tests that would have
+   passed either way.
+3. **Distrust a boolean that stands in for a different question.** `bytes != null` meant "small enough to hold
+   in memory" and was being read as "is an image". Grep for the proxy, not the symptom.
+4. **A stale doc is a defect with the same review cost as a bug.** Three of nine findings were sentences of
+   mine that had gone false — the same share as the last two runs. Deleting the sentence when the code moves
+   is cheaper than it being found.
+
+---
+
 ## Run 025 — Webex Messages, video playback + image dimensions (2026-08-11)
 
 | | |
