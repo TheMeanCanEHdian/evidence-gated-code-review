@@ -32,6 +32,65 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 027 — Webex Messages, the Cisco Calendar port (2026-08-14)
+
+| | |
+|---|---|
+| Target | `90e91b3` — a whole NEW app, `apps/calendar`, made by copying `apps/mobile` and deleting every message feature. Scoped to the ~1,900 lines actually hand-authored (wiring, notifications, settings, a pure-stdlib icon pipeline, the native config); the ~5,500 lines of verbatim-copied calendar/onboarding code were declared out of scope |
+| Shape | Full bundled workflow via `scriptPath` (not installed as a named workflow in that repo). 6 lenses: notification-path, lifecycle-di, icon-pipeline, native-config, port-fidelity, contract-claims. Ground carried 7 measured mechanics, 5 known traps written as "don't re-report, DO check the fix holds", and 3 known-deferred items |
+| Fleet | 21 agents, ~3.3M tok, ~29 min |
+| Results | **5 claimed → 2 verified / 3 panelled / 0 escalated → 3 survivors + 3 critics → 6 distinct fixes.** All fixed in `164a5d1` (48 calendar tests green, both apps analyze clean, APK builds) |
+
+**The only finding with real user impact came from a critic, and no lens was pointed anywhere near it.**
+Installing the new app alongside the existing one fires **two identical banners for every meeting**: both
+default `meetingReminders` ON, both run the same planner over the same calendar with the same 15-minute
+lead, and their notification ids live in separate app sandboxes, so no dedup is possible even in principle.
+Every lens was aimed *inside* the new app; this defect lives in the relationship between two apps, which is
+exactly the seam a lens list drawn from one diff cannot see. The critics' "what did every lens miss?"
+framing earned its keep in one line.
+
+- **Scoping the fleet away from copied code was right, and the ground block did the rest.** 5 claims from 21
+  agents is the lowest claim rate in this log, with zero escalations and zero junk survivors. Reviewing a
+  9,150-line diff of which 60% is `flutter create` scaffold and binary assets would have buried the signal;
+  naming the 17 authored paths and declaring the copies out of scope cost two sentences.
+- **A "would have caught it" claim is a testable claim, and mine was two-thirds true.** The previous commit
+  asserted the icon script's self-checks covered all three traps it had just fixed. Reintroducing the third
+  paints **49.8% of every opaque icon white** and the script still exits 0 after twelve green "ok" lines —
+  the alpha checks only run on transparent assets, "fully opaque" still holds, the geometry checks are
+  alpha-keyed, and the ink/ground check passes because a white strip satisfies `max > 223` exactly as the
+  glyph does. The lesson is narrower than "claims rot": **a coverage claim names a specific input; construct
+  it.** I had three named traps and checked two.
+- **Four of six fixes were false or stale sentences of mine.** Fourth run running at roughly half the
+  findings being doc defects. This one is worse than the pattern suggests, because one of them —
+  "flutter_local_notifications installs its own delegate, so no AppDelegate workaround is needed" — was
+  written into CLAUDE.md as *justification for not doing something*, and it was false: iOS reminder taps
+  were dead. Caught pre-review by a separate audit, but the review found four more of the same shape.
+  **A claim that licenses an omission is the most expensive kind to get wrong.**
+- **A permission denial that leaves a switch OFF cannot be explained by a warning gated on it being ON.**
+  The dead end was reachable in one tap and invisible to every test: request denied → early return →
+  `meetingReminders` stays false → the alert's condition is false → the switch springs back in silence.
+  Generalises: **when a failed action leaves state unchanged, the failure needs its own flag**, because the
+  state you would have keyed the message off never happened.
+- **Two survivors were argued-route and both were about instructions, not code** (a pubspec comment and a
+  docstring pointing at the tool the change exists to replace). The panel kept them and killed a third that
+  overstated the same thing. That is the routing working as designed — no repro exists for "this sentence
+  will mislead someone", and the panel is the right instrument.
+
+**Lessons → applied:**
+1. **Scope a port review to what was authored, not to what the diff touches.** Declaring copied files out of
+   scope in `context` (with "report only if an in-scope file wires one up wrong") kept 21 agents on 1,900
+   lines instead of 9,150. Now my default for any port, vendoring, or scaffold-heavy change.
+2. **Add a lens for the seam OUTSIDE the change when the change adds a peer.** A new app beside an existing
+   one, a second consumer of a queue, a fork of a service — the lens list is drawn from the diff and the
+   diff cannot show the interaction. Would have caught the double-reminder without spending critics on it.
+3. **Test the coverage claim, not just the code.** Before writing "these checks would have caught X", revert
+   X and run them. Extends Run 026's lesson 2 from tests to assertions and to prose about assertions.
+4. **Carry the sibling's contract tests when porting.** `apps/mobile` already had `nse_contract_test.dart`
+   and `notification_payload_test.dart` pinning exactly the one-line, silent-failure wiring this port
+   reproduced; neither came across, and two critics independently said so. Ported and verified failing.
+
+---
+
 ## Run 026 — Webex Messages, video poster frames (2026-08-11)
 
 | | |
