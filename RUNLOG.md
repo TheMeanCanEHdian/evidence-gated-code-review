@@ -32,6 +32,96 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 028 — SaltToTaste, reviewing the security pass's own remediation (2026-08-18)
+
+| | |
+|---|---|
+| Target | `3fb9607` — the 8-commit remediation of this branch's first security review (`6933357..3fb9607`): 1,269 lines of production change across 28 security-sensitive files. Reviewing the **fixes**, not the findings that produced them |
+| Shape | Live twin via `name: 'review'`. 5 lenses: csrf-bearer-model, collateral-regression, secrets-into-new-sinks, cross-fix-interaction, new-unbounded-state. Ground carried all 20 already-fixed findings as a **negative index** — "do NOT re-report; report one ONLY if you can show the fix is incomplete, wrong, or introduced a new problem" |
+| Fleet | 31 agents, ~2.4M tok, ~28 min |
+| Results | **7 claimed → 2 verified / 0 panelled / 5 escalated → 7 survivors, 0 killed → 3 distinct defects, all fixed in `1a20b9a`.** Every survivor was a defect the REMEDIATION introduced; not one was a missed original finding |
+
+**The lens list was drawn from where assurance was THIN, not from where the diff was BIG.** Each of the
+twenty fixes already had a fix agent plus an independent verifier running mutation tests, and four groups
+went two or three rounds. Pointing a fleet at that again buys nothing. What had no coverage was: one
+group whose assigned verifier **died on an API error before returning a verdict** — and it was the group
+that rewrote `requireCsrf`, the core CSRF control, *broadening* an exemption; the diff **as a whole**,
+because eight agents wrote it in parallel across three rounds, each blind to the others, so no per-group
+verification could see a seam between two fixes; and the possibility that a fix introduced a regression
+its own tests cannot see, which had **already happened once** in this very effort (a statement-cache fix
+rewrote a SQL predicate and a mutation inverted a `calories:` filter with all of CI green, because the new
+tests counted prepared statements and never asserted a result row).
+
+- **A remediation review inverts the ground block's job.** Normally ground tells finders what is true so
+  they stop re-deriving it. Here it lists twenty things that are *already fixed* and forbids reporting
+  them — the block is a suppression list, and the lenses are aimed at the negative space around it. Whether
+  that actually holds claim volume down is the thing this run measures.
+- **Per-group verification cannot see between groups, and nothing else was going to.** The `cross-fix-interaction`
+  lens exists purely because of how the work was produced. Its sharpest question — is each new audit line
+  emitted inside or outside the transaction whose effect it describes, so a rolled-back password rotation
+  cannot log a change that never happened — is invisible to any reviewer scoped to one fix.
+- **New sinks are a review target in their own right.** The remediation started persisting exception objects
+  and stack traces to disk and serving them through an admin API. That is fresh surface for "secrets are
+  never logged" that did not exist when the original pass ran: `HttpException.toString()` embeds the URL it
+  failed on *including its query string*, and this app fetches user-supplied image URLs that may be
+  presigned. A fix can open a hole the original review had no reason to look for.
+
+**The launch failed in 6 ms with zero agents spent, and the error did not name the cause.**
+`args` was handed to the tool as a JSON *string*; the nested quoting inside the `lenses` array came back
+inconsistently escaped (`\"` in some places, `\\\"` in others) and `JSON.parse` threw
+`Unterminated string`. The script's own comment already calls the string form "a documented footgun" and
+accepts it defensively — but that only helps when the string is *valid* JSON, and a lens array of prose
+prompts full of quotes and backticks is exactly the payload that will not survive the round trip.
+Re-invoking with `args` as a real object worked first time, unchanged in content.
+
+The cheapness is the design working: arg validation sits above the fleet the same way preflight sits above
+the finders, so a malformed launch costs milliseconds instead of a 20-agent run. The gap is the message —
+`JSON Parse error: Unterminated string` points at the parser, not at "you passed a string, pass an object".
+
+**All seven survivors were in the remediation. Zero were missed original findings, and zero were junk.**
+Three distinct defects behind the seven reports (each found independently by two or three lenses):
+
+- **[HIGH] The ConcurrencyGate refusal kept its rate-limiter reservation** — so holding the eight slots with
+  throwaway usernames (~4 KB/s) let a third party lock real users out of their own accounts: each attempt
+  with the CORRECT password burned a reservation until the victim's own per-account bucket escalated to
+  fifteen minutes. Two fixes from the same pass, composed, produced a primitive neither had alone.
+- **[MED] An attacker-chosen `X-Forwarded-For` switched the aggregate login throttle off.** The fix for
+  "one proxy address locks out everyone" keyed the skip on the presence of that header — true of an honest
+  proxy, and free for an attacker. 60 sprayed usernames, zero refusals, on the default deployment.
+- **[MED] Persisting exception objects wrote SQLite bound parameters to the admin log** — an argon2
+  password hash, a session token hash, the FoodData Central API key in plaintext — because
+  `SqliteException.toString()` renders its parameters and the redaction list was a two-pattern allowlist.
+
+The shape worth naming: **a security fix is itself unreviewed code, and it lands in exactly the places
+where a mistake is most expensive.** Two of these came from the highest-priority fix in the pass.
+
+**Twin drift, measured:** the bundle (`review.workflow.js`, 581 lines) is **ahead** of the live twin that
+actually ran this (`SaltToTaste/.claude/workflows/review.js`, 574 lines). Beyond the expected doc-path
+swaps (`METHOD.md` ↔ `.claude/REVIEW-PROCESS.md`), the bundle carries a sentinel improvement the twin
+lacks: *"Prefer a path the change itself CREATED, so it can't also match the parent tree."* That is a
+correctness note about the wrong-tree gate, not a cosmetic one, and this run went without it.
+
+**Lessons → applied:**
+1. **Pass `args` as an object, never as a JSON string** — the string path cannot survive a lens array of
+   prose. Applied here on the re-invoke. `SKILL.md:18` already documents the object form correctly, so
+   nothing to change there; the fix belongs in the caller's habit, and now in this log.
+2. **Sync the live twin from the bundle.** The twin is a version behind on a wrong-tree-gate note. *(TODO —
+   not yet applied; see the note above about which direction is source of truth.)*
+3. **Point the fleet at the fix, not only at the code.** All three defects were introduced by the
+   remediation, and two of them by the highest-priority fix in it. A pass that had reviewed only the
+   original tree would have scored zero here. Adopted as a standing question for any remediation review:
+   *what did the fix itself add?*
+4. **`collateral-regression` earns a permanent slot on any fix-review.** It found two of the three, and it
+   exists only because a prior round in the same effort had already produced one (a rewritten SQL predicate
+   that inverted a filter with CI green). A lens seeded from a defect the project has ALREADY suffered is
+   worth more than a lens seeded from a category.
+5. **A fix without a pin is half a fix, and I shipped one.** My own repair of the HIGH — releasing the
+   reservations on a gate refusal — was correct and completely untested: mutating it back left the suite
+   green. Caught only because I mutation-checked my own fixes before committing, which is now the rule I
+   apply to review output *and* to my own. The commit message says so rather than hiding it.
+
+---
+
 ## Run 027 — Webex Messages, the Cisco Calendar port (2026-08-14)
 
 | | |
