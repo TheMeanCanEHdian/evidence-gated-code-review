@@ -32,6 +32,100 @@ without an applied change is a TODO, not a lesson.
 
 ---
 
+## Run 029 — SaltToTaste, a 177-line feature the author already distrusted (2026-09-02)
+
+| | |
+|---|---|
+| Target | `7f6afc2` — ONE commit: `scope: missing\|stale\|all` on the bulk nutrition compute. 177 lines of production change across three files, plus tests and docs. Chosen deliberately as a **calibration point at the small end** — Run 028 was 1,269 lines; nothing in this log said whether the fleet earns its cost on a change this size |
+| Shape | **First run from the shared bundle via `scriptPath`** rather than the project's twin. 3 lenses: timestamp-producers, serving-isolate-cost, contract-regression. Sentinel = `test/bulk_scope_test.dart`, a file the change CREATED — first use of the bundle's own guidance, and preflight passed clean. Ground listed the two traps the author had already caught, and said so: *"assume a third exists"* |
+| Fleet | 11 agents, ~1.03M tok, ~17.5 min |
+| Results | **4 claimed → 4 verified / 0 panelled / 0 escalated → 4 survivors + 4 critique items, 0 killed → 6 distinct fixes**, all in `8ec094f`. Mutation sweep over the six fixes: 6 of 6 bite — but only 5 did on the first pass. The in-flight-edit pin stayed GREEN with the timestamp prefilter restored, because the edit and the compute's completion landed in the same second and `datetime()` truncates to seconds; I had dropped the reviewer's 1.2 s delay when adapting their reproduction. Restored it, then `Actual: []`. **The mutation sweep found a vacuous pin the review had handed me correct.** |
+
+**The third trap existed, and it was a different KIND of trap than the two the author caught.**
+The author had found that `recipe_nutrition.status` never holds `'stale'` (derived at read time; `WHERE
+status = 'stale'` matches nothing forever), and that `updated_at` and `computed_at` are different string
+formats (SQLite `datetime('now')` vs Dart `toIso8601String()` — a raw `>=` compares `' '` to `'T'` and is
+false for every same-day pair). Both are **format** traps, and both were fixed. The lens found the
+**semantics** trap underneath: `computed_at` is stamped when the row is WRITTEN, at the end of a compute,
+but the stored hash describes the recipe at the compute's START — before its provider awaits, which for
+the bulk provider are uncapped. An edit landing in that window has `updated_at < computed_at` with a hash
+that no longer matches: the UI says stale, `missing` skips it, and the prefiltered `stale` skipped it too.
+Reproduced against the real engine with the provider held on a gate.
+
+- **The reviewer's suggested fix was a lead, not an answer.** It proposed stamping `computed_at` from a
+  timestamp captured before the first await. Checking that fix's siblings turned up a second door into the
+  same room: `recomputeTotals` (serving-basis change, match override) restamps `computed_at = now` while
+  deliberately keeping the OLD hash. The prefilter is wrong by construction because the timestamp means
+  "row last written," not "hash last derived." **Dropped the prefilter entirely** — hash every row with
+  nutrition, measured by the cost lens at ~110–190 ms for all 1,198 recipes, on an admin-only endpoint.
+  Two traps and an unfixable third is what an optimisation looks like when it has to track exactly when a
+  derived value could diverge; recomputing the derived value cannot be wrong.
+- **Telling the finders "assume a third" produced the third.** The ground block did double duty here — a
+  suppression list for the two known traps, and an explicit instruction that the change had already shown
+  its shape. Worth doing again whenever an author reaches for review *because* something felt off.
+- **The critique found the highest-value item. Third run in a row.** The "non-destructive" promise the
+  whole `stale`/`all` feature rests on — *human decisions survive a recompute* — was false for a decision
+  made DURING a compute: `matchAndCompute` snapshots existing rows at entry and wrote `auto` unconditionally
+  at the end, so a confirm made through the review UI while the sweep waited on FDC was erased. Job done,
+  zero failures, nothing logged. No lens was pointed at concurrency between the sweep and the admin's live
+  review work, and the critique's "what did every lens miss?" framing found it. Fix went into the SQL —
+  `ON CONFLICT DO UPDATE … WHERE status IN ('auto','unmatched') OR raw != excluded.raw` — so the decision is
+  made against the row at WRITE time, not at entry. Runs 027, 028, 029: critic yield ≥ lens yield each time.
+  That is no longer an observation; it is the stage that most reliably pays.
+- **Same critique, second finding: `unmatched` was never retried.** The engine treated its own "FDC had
+  nothing" as if it were a human decision, so a sweep re-ranked lines that already matched and never
+  retried the ones that didn't — the lines a sweep exists for. One-line fix, with the honest caveat that an
+  empty FDC answer is cached without expiry, so the retry is free but only lands once the query or the
+  cache changes.
+- **A test that passed for the wrong reason, reproduced by isolation.** The new HTTP test group passed in the
+  full file only because an earlier group leaked an FDC key setting; run with `-N`, two of three failed and
+  the third was proving the no-key path, not scope validation. The route throws its no-key 422 *before*
+  parsing a scope. Fix was a `setUp`/`tearDown` pair — but the lesson is for the verifier stage: **run a new
+  test group in isolation before trusting it.**
+- **The route→job wiring was untested, and the 202 lied about it.** Mutating the job to ignore `scope` and
+  always run `missing` passed every test while the response body echoed `"scope":"all"`. The tests
+  exercised `bulkScopeIds` directly and the HTTP layer only with invalid scopes. One test posting a valid
+  non-default scope and asserting `total` against the DB closed it — after seeding a computed recipe, since
+  `all > missing` is only a discriminator when one exists.
+
+**Two defects I introduced while fixing, caught before the reviewer could see them.** The Run 028 lesson
+("a security fix is unreviewed code") recurred on a feature fix. (1) I registered each recipe in the
+per-recipe job table for single-flight and forgot the `finally`; the provider-failure path `return`s, so the
+registration would have stayed behind and every later per-recipe compute handed back a dead job id. Caught
+re-reading my own edit before running anything. (2) I fixed the "scope silently dropped on non-JSON
+content-type" finding by gating the body parse on `Content-Length` — copying an in-tree precedent the
+verifier had pointed at — and the tests the finding made me write failed immediately: dart:io sends a
+written body **chunked with no Content-Length**, and `shelf_io.dart:189` **strips `Transfer-Encoding`**
+after dechunking. No header can say whether a body is present; only the bytes can. Root-cause fix in
+`readJsonBody(allowEmpty:)`, and the precedent I copied had the same latent bug, so it got the same fix.
+
+**Cost calibration, which is what this run was for.** 11 agents and ~1.0M tokens on 177 lines produced
+**six** distinct fixes — one MED semantics defect, one MED data-loss defect, one MED silent-fallback
+contract defect, and three test-quality gaps. Run 028 spent 31 agents and ~2.4M tokens on 1,269 lines
+for three. Per line of change this was roughly **twenty times** the yield. The tentative reading: the
+fleet earns the most on small changes the author already distrusts — dense, subtle, and with the
+author's own suspicion available as a lead — not on large diffs where finders spread thin.
+
+**Twin drift, corrected.** Run 028 logged the drift as "bundle is ahead." It is **two-way**: the twin
+carries measured commentary the bundle generalised away ("3 of 28 findings had exactly one dissenter, all
+3 wrong"; "every finder in the first run shipped a probe-file reproduction"), while the bundle carried the
+sentinel note the twin lacked. Ported the sentinel note into the twin; left its project-specific doc paths
+alone. The 46 remaining diff lines are all commentary.
+
+**Lessons → applied:**
+1. **When the author has already caught traps, say so in the ground block and say "assume another."**
+   Applied in this run's ground; the third trap came from it.
+2. **An optimisation that must track when a derived value could diverge is a defect factory. Recompute
+   the value.** Applied: the prefilter is gone, with a comment recording both traps so nobody re-adds it.
+3. **Treat a reviewer's suggested fix as a lead and check its siblings before applying it.** Applied: the
+   suggested `computed_at` fix had a second door (`recomputeTotals`); dropping the mechanism closed both.
+4. **Run new test groups in isolation (`-N`) before trusting them.** Applied to this fix. *(TODO for the
+   bundle: add this to the verifier stage's instructions — it is a one-line addition to the prompt.)*
+5. **Small, distrusted changes are high-yield per token.** Data point recorded; one run is not a trend.
+6. **Twin drift is two-way.** Corrected above; sentinel note ported.
+
+---
+
 ## Run 028 — SaltToTaste, reviewing the security pass's own remediation (2026-08-18)
 
 | | |
