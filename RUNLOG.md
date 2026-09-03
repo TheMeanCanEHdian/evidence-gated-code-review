@@ -1720,3 +1720,63 @@ bundle should pass an explicit repo root); an ENVIRONMENT result must be re-run 
 coverage (the summary line said "1 ENVIRONMENT" and it was easy to read past); `lenses` needs an
 args-shape check with a clear message; fleets leave worktrees and `worktree-wf_*` branches behind by the
 hundred (70 worktrees + 209 branches in SaltToTaste, 22 + 22 in the evidence repo, removed today).
+
+## Run 032 — SaltToTaste R1, the first DUAL-FLEET run: Sonnet 5 then Opus 5 on the same commit (2026-09-03)
+
+| | |
+|---|---|
+| Target | `88101b1` — cross-recipe reuse of human nutrition-match decisions: migration 009 (`item_key`), boot backfill, inheritance at compute time, `apply_to_all` on the override endpoint, `others` on the matches read. ~300 lines of production change across 7 files, ~400 of tests |
+| Shape | The SAME args (base, paths, context, ground, 5 lenses, sentinel) run twice, independently, nothing fixed in between: first with `model: 'sonnet'`, then `model: 'opus'` (bundle `e017f1a` added the arg). Purpose, by the author's standing instruction: measure whether the cheaper fleet can be trusted not to miss critical items |
+| Sonnet fleet | 20 agents, ~1.89M tok, 20.1 min — **8 claimed → 7 verified / 1 escalated / 0 killed**; 8 distinct mechanisms; 0 false positives on my verification |
+| Opus fleet | 22 agents, ~2.09M tok, 29.8 min — **13 claimed → 13 verified / 0 killed**; 11 distinct mechanisms (two found twice by different lenses); 0 false positives |
+| Cost ratio | Opus / Sonnet: **1.10× tokens, 1.48× wall-clock** |
+| Outcome | Union of both: **13 distinct findings → 13 fixes + 13 pins** in `753662d`; 13 of 13 mutants bite (two needed a second round: a race pin and a pure formatter pin) |
+
+**The headline: neither fleet was a superset of the other, and each missed something the other
+rated HIGH.**
+
+| Finding (mechanism) | Sonnet | Opus | Real? |
+|---|---|---|---|
+| `apply_to_all` wrote targets as `overridden` (a human status) → shielded from every later propagation; a wrong pick applied to 456 recipes (measured) could never be bulk-corrected | — | **HIGH** | yes — the run's most important finding |
+| Both propagation paths excluded the whole source recipe, so a recipe listing an item twice (247 of 1,198) never reached its own sibling line | — | MED | yes |
+| A grams-only PUT promotes the engine's guess to `overridden`, which satisfied the `apply_to_all` gate → a guess broadcast as a decision | — | MED | yes |
+| The skip-does-not-travel pin could not fail (the engine never writes `skipped`) | — (accepted as "weak" in ground) | MED | yes — I had called it weak; Opus showed it was vacuous |
+| Backfill's raw-equality guard unpinned; without it a stale decision is mis-keyed and then TRAVELS | — | MED | yes |
+| Provider failure mid-sweep → earlier recipes written, surfaced as a 422 indistinguishable from a refusal | **HIGH** (escalated; its own refuter dissented on how reachable the trigger is) | — | yes (mechanism); reach narrower than claimed |
+| `applied` counted a write the SQL guard refused | MED | — | yes |
+| `updated_at` from `toIso8601String` is variable-width → "most recent" can pick the older of two same-millisecond decisions | MED | — | yes; narrow window, real |
+| `others` documented as exactly the reach while stale rows are counted but skipped | MED | MED | yes |
+| Stale-raw / position-range guards in the sweep unpinned | MED | MED + LOW | yes |
+| Backfill marker guard unpinned | MED | LOW | yes |
+| `COUNT(DISTINCT)` in `others` unpinned | MED | LOW | yes |
+| `fdc_id IS NOT NULL` filter unpinned (a null deref behind it) | LOW | LOW | yes |
+
+- **Critical misses.** Sonnet missed the one finding that mattered most — the human-status write that
+  made the feature's own mistakes permanent — plus two MEDs of substance (siblings, the grams bypass).
+  Opus missed the mid-sweep partial commit (HIGH by Sonnet's rating, though the reach was argued down
+  by Sonnet's own panel) and two real MEDs (the count, the timestamp). **On this run a Sonnet-only
+  review would have shipped the HIGH.** An Opus-only review would have shipped a MED-class atomicity
+  hole and an overstated API count.
+- **Severity calibration.** Both fleets rated the five shared pin gaps; Sonnet called four of them
+  MED, Opus called three LOW — Opus's ratings tracked consequence more closely (a missing pin on a
+  guard whose failure is a crash vs. one whose failure mis-keys a decision that then travels).
+- **Verifier quality.** Both fleets' verifiers corrected finder details (a corpus path, a pixel
+  count, an off-by-one in a probe) and neither let a false positive through. Sonnet's escalation
+  produced a genuinely useful dissent; Opus's reproductions came with MEASUREMENTS (456 recipes /
+  522 lines / 113 ms; 544 (recipe,item) repeats over 247 recipes) that went straight into the
+  commit message and the docstrings.
+- **Duplicates.** Opus's 13 claims were 11 mechanisms: two lenses each found the `overridden`
+  problem and the grams bypass. The bundle's dedup is by title, not mechanism — a cheap improvement
+  would be a mechanism-level merge before Verify.
+- **Running tally (dual-fleet runs so far: 1).** Sonnet missed 1 of 2 HIGH-class items and 2 of 5
+  substantive MEDs; Opus missed 1 HIGH-class item and 2 MEDs. Cost of the second fleet: +1.10×
+  tokens. Verdict after one run: **not yet feasible to run Sonnet alone** — but also not safe to run
+  Opus alone; the union found things neither did. Keep measuring.
+
+**Harness notes.** Worktrees landed in the right repo both times (launched from the project root — the
+Run 031 trap). Two of my thirteen mutants survived the first pass: the guarded-write count had no pin
+because the target query already excludes decided rows (the SQL guard only bites in a race — pinned by
+parking the sweep on a gated food lookup while a target is confirmed underneath it), and the timestamp
+regex passed with the old writer whenever microseconds were non-zero (pinned by exposing the formatter
+as a pure function and testing the zero-microsecond case). A mutant that survives is a pin that does not
+exist yet; both were mine to write.
