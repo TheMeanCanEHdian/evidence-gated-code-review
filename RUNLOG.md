@@ -1831,3 +1831,43 @@ exist yet; both were mine to write.
   (argued-down reach) and 2 MEDs. Cost of the second fleet: +1.10× tokens (032), −0.13× (033).
   **Verdict after two runs: a Sonnet-only review is not safe on this codebase; an Opus-only review
   would have been safe on this run but not on the last one.** Keep running both.
+
+## Run 034 — SaltToTaste matcher fixes, dual-fleet run 3: no HIGHs, Opus a superset again (2026-09-03)
+
+| | |
+|---|---|
+| Target | `1e95f39` — a query-rewrite layer (pepper as a spice; brand liqueurs and spirits to FDC's generic entries), a seasoning-to-taste shortcut, and a bucket-precedence swap (weak match before no-amount) in the shared rule and its SQL mirror. ~200 lines of production change, ~300 of tests on recorded FDC answers and corpus recipes |
+| Shape | Same args twice, 5 lenses (rewrite-table, seasoning-shortcut, bucket-precedence, cache-and-reuse, pin-vacuity), sentinel = the seasoning test file the commit created. Both launched from the project root; worktrees correct |
+| Sonnet fleet | 13 agents, ~1.30M tok, 12.5 min — **4 claimed → 4 verified**; two lenses returned nothing at all (the cache-and-reuse and bucket-precedence finders came back empty) |
+| Opus fleet | 21 agents, ~1.90M tok, 23.8 min — **10 claimed → 9 verified / 1 panelled → 1 killed**; 7 distinct mechanisms (three lenses each found the precedence-wording problem, two found the dead key) |
+| Cost ratio | Opus / Sonnet: **1.46× tokens, 1.9× wall-clock** |
+| Outcome | Union: **6 distinct findings → 4 fixes + 4 pins** in `2f31130` (one finding already closed by the next commit, one folded into the table cleanup); 4 of 4 mutants bite |
+
+| Finding (mechanism) | Sonnet | Opus | Real? |
+|---|---|---|---|
+| The engine's explanation for a zeroed line never reaches the screen — a bare green badge | MED | MED | yes |
+| A weak match with no amount now reaches `check`, whose wording says it "is counting now" | MED | MED (×2 lenses) | yes |
+| …and `check` is the only bucket that shows "Confirm as-is": one click resolves a zero-contributing line | — | MED | yes — the consequence Sonnet stopped short of |
+| 'crushed red pepper' rewrite key unreachable (the normalizer strips 'crushed' first) → the line searches the vegetable | MED | MED (×2) | yes; corpus impact zero, admin search box reachable |
+| 'rye' → whiskey is wrong for recipes: every corpus use is grain or bread; 'organic rye' would search whiskey | — | LOW | yes |
+| Every engine-level pin sits behind the corpus gate; CI can delete both shortcuts green | — | LOW | yes — now a CI-visible pin on the committed legacy recipe |
+| Admin search box rewrite unpinned | LOW | LOW | yes — pinned by the following commit's HTTP test |
+| Peppercorn phrasings the table misses (8 corpus lines); 'flake sea salt' spelling | — | killed by panel | acted on anyway: corpus counts said 'whole/cracked (black) peppercorns' and 'flake sea salt' are real |
+
+- **Third run, third time Opus found everything Sonnet found and more.** No HIGH this time, so Sonnet's
+  misses cost less — but the pattern holds: Sonnet's finders stop at the first consequence (the
+  wording) where Opus follows the state one step further (the button that wording sits next to).
+  Two of Sonnet's five lenses returned EMPTY results — not "nothing found", nothing at all — and the
+  bundle treated that as clean coverage. **An empty finder result should count as an ENVIRONMENT-class
+  hole, not as a pass.** (Bundle item.)
+- **Opus's corpus scans are the value.** Its rewrite-table lens scanned all 13,615 lines and reported
+  counts ("rye" ×5, all grain/bread; peppercorn phrasings ×8 missed; 'flake sea salt' ×5 vs the table's
+  'flaky'), turning a taste question into a data answer. The panel killed the coverage finding as
+  out of scope; the numbers were still right, and the fix took ten minutes.
+- **The dead-key pin is the reusable lesson.** A lookup table keyed by a normalizer's OUTPUT must be
+  pinned as `normalizeItem(key) == key` for every key, or the table silently rots the moment a prep
+  word is added. That pin now guards both the rewrite table and the seasoning set.
+- **Running tally (3 dual-fleet runs).** HIGH-class misses: Sonnet 3 of 4, Opus 1 of 4. Substantive MED
+  misses: Sonnet 5, Opus 2. Empty-lens incidents: Sonnet 1 run of 3. Cost of the Opus fleet over Sonnet:
+  1.10×, 0.87×, 1.46× tokens. **Verdict unchanged: Sonnet-only is not safe; on this run Opus-only would
+  have been.**
