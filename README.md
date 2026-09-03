@@ -141,6 +141,7 @@ tools. For a two-line change, just read it.
 | `context` | what changed and why |
 | `ground` | the ground-truth block: verified mechanics, measured figures, known traps, each with provenance |
 | `lenses` | `[{key, prompt}]` — one finder per distinct angle |
+| `model` | optional: `'sonnet'`, `'opus'`, or a full model id, applied to EVERY agent of the run; omit to inherit the session model. Run the same args twice with different models to compare fleets (see RUNLOG) |
 | `sentinel` | a path that must exist in the code under review. Defaults to the first `path` — but that also exists on the parent tree, so it can't catch a base pointed one commit too early; **prefer a path the change created** |
 
 ## Provenance
