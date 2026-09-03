@@ -1602,3 +1602,65 @@ forcing it all into one string field.
 2. **Toolchain state belongs in every ground block** for repos with gitignored dependencies (exact install command + timing), or findings skew toward `argued`.
 3. **Cross-repo consumers belong in `context`.** The HEAD-probe find came from a finder reading the *app's* existing reachability code — it was only reachable because `context` named the downstream consumers. Keep naming them.
 4. **Run both arms once per new adaptation, not routinely.** The comparator cost ~1.38M tokens to produce one unique high-value find; that is not repeatable value. Evidence-gated only from here.
+
+## Run 030 — SaltToTaste, a 276-line hardening commit with no new file to point the sentinel at (2026-09-02)
+
+| | |
+|---|---|
+| Target | `c89deb7` — ONE commit: the FTS reindex keyed on a completion marker instead of the start version, with a per-row decode guard so one bad row no longer aborts the widening for the other 1,197. 72 lines of production change in one file, plus 225 lines of tests. Chosen because the change touches boot: a defect here is not a wrong answer, it is a server that does not start |
+| Shape | Bundle via `scriptPath`, 4 lenses: boot-time concurrency, the marker's lifecycle (set/unset/rollback), the warning's operator-facing claims, test-pin vacuity. **Sentinel gap:** the commit CREATED no file, so the sentinel was a file the *branch* created recently — which proves branch-containment, not commit-containment. Preflight passed; it could not have failed on the thing that mattered. Noted below as a process hole |
+| Fleet | 24 agents. Token and wall-clock totals were not captured before the session's context compacted — the first run where the cost row is blank, and a reason to have the workflow print them at the end rather than leave them to the operator |
+| Results | **6 claimed → 1 verified / 4 panelled / 1 escalated → 1 survivor + 5 killed + 2 critique gaps → 4 fixes**, all in `a9d00da`. Mutation sweep 4 of 4 bite — with two harness failures on the way that were mine, not the review's (below) |
+
+**Every finding was LOW, and all four fixes were still worth making, because the change touches boot.**
+The survivor: a marker-absent open now takes the write lock (`BEGIN IMMEDIATE`) where an at-head open
+never used to, so a connection holding a write transaction past `busy_timeout` — an operator's `sqlite3`
+shell mid-transaction — turned a transient lock into a boot failure. Reproduced; narrow reach (needs the
+marker absent AND a >5 s writer). The fix absorbs exactly `SQLITE_BUSY` and defers to the next boot with a
+WARNING; the marker is still absent, so nothing is lost. The pin genuinely waits out the 5 s timeout, and
+its mutant (rethrow unconditionally) fails at 5 s.
+
+- **The critique found the finding a lens should have owned, again.** Critique #1: the reindex WARNING
+  told the operator a recipe whose stored document no longer decodes would be indexed "when it is
+  re-saved" — and the save path decodes the same document and throws the same `FormatException`. So
+  does delete. So does every one of the 15 `recipes/[id]/**` handlers. The warning pointed at a door
+  that would not open, and the critic reproduced both the failed save and the failed delete. A lens was
+  aimed at "the warning's operator-facing claims" and did not test whether the claim was *reachable*;
+  it checked the wording. **Runs 027–030: critic yield ≥ lens yield, four in a row.**
+- **The fix for the unreachable remedy was an identity lookup, not a try/catch.** Delete needs the id and
+  the source slug; nothing about it needs the document. A `recipeIdentityByIdOrSlug` that selects two
+  columns and decodes nothing makes a broken row deletable without teaching the delete path to swallow
+  parse errors. The warning now names the three remedies that exist: delete it, re-import its source,
+  fix the exported YAML and rescan.
+- **The Run 028 "grep for the twin" rule found a sibling the review had not named.** The library scan's
+  self-heal loop — re-export a recipe whose file vanished — called the same decoding lookup, unguarded,
+  so one undecodable row aborted re-export for the whole library. Same shape as the reindex defect the
+  commit under review had just fixed, one file over. Guarded, pinned, mutant bites.
+- **Critique #2 was argued, not reproduced, and still earned a one-liner.** Rollback: a pre-008 build
+  opens a v8 file without complaint (008's SQL is `SELECT 1`), writes narrow FTS rows under a SET marker,
+  and the re-upgrade trusts the marker forever. Not a regression — but the class of bug (a newer schema
+  driven by an older build) has no safe outcome, so open now refuses when `user_version` exceeds the
+  build's migration count and names the build that is needed. Corpus-free pin, mutant bites.
+- **Five kills, all "stale comment" or "the CLI drops the warning" claims.** Refuters showed the 008 and
+  `_ftsWideningVersion` comments state TRUE sufficient conditions (the marker is only ever written by the
+  reindex itself), and that both `bin/import.dart` and `bin/recover.dart` call `configureLogging` before
+  opening. Cheap to kill, and the ≥2-of-3 rule held: no argued finding reached the author on one
+  refuter's say-so.
+
+**Two harness failures that were mine, and that the process should make impossible.** (1) The mutation
+sweep restores a mutant by replacing the mutated string with the original — first occurrence. The busy
+mutant was `rethrow;`, which occurs three times in the file; the restore put the guard back on the wrong
+one, and the next full suite failed to *load* every test. **A mutant harness must restore by a unique
+anchor, or by `git checkout -- file` when the file has no other uncommitted edits.** (2) The scan pin's
+insertion script asserted on the file's tail, tripped on a doc comment between `main`'s brace and the
+helper, and exited after printing the FIRST pin's success line — so the second pin was silently absent,
+and its mutant "ran" against a test name that did not exist and printed an empty result. **Prove a pin is
+present (the file's test count went up by one) before reading its mutant.** Neither failure reached the
+commit; both cost a round trip.
+
+**Process hole: the sentinel needs a file the COMMIT created, and hardening commits rarely create one.**
+The bundle's guidance is right — a created file is the strongest checkout proof — but a modification-only
+commit has none, and the fallback (a file the branch created) only proves the worktree is on the branch,
+not that it contains the commit. A better fallback for this case: a string the commit ADDED, grepped in the
+sentinel-less preflight (`git grep -c ftsWidenedSetting` here would have been exact). Worth adding to the
+preflight as a second sentinel form: `{ path }` or `{ path, contains }`.
