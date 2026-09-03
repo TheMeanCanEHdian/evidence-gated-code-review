@@ -1780,3 +1780,54 @@ parking the sweep on a gated food lookup while a target is confirmed underneath 
 regex passed with the old writer whenever microseconds were non-zero (pinned by exposing the formatter
 as a pure function and testing the zero-microsecond case). A mutant that survives is a pin that does not
 exist yet; both were mine to write.
+
+## Run 033 — SaltToTaste apply-to-all UI, dual-fleet run 2: Sonnet missed both HIGHs (2026-09-03)
+
+| | |
+|---|---|
+| Target | `7219e67` — the apply-to-all OFFER in the Flutter app: cubit state (offer / receipt / applying), a strip widget, its placement in the review sheet and the admin queue's fix pane, the queue's auto-advance rule, plus one server line (`item` per matches row). ~350 lines of production change, ~300 of tests |
+| Shape | Same args twice: `model: 'sonnet'` then `model: 'opus'`, 5 lenses (cubit-state, queue-advance, sheet-render, contract, pin-vacuity), sentinel = the strip file the commit created. Launched from the project root both times; worktrees landed correctly |
+| Sonnet fleet | 22 agents, ~1.94M tok, 15.7 min — **8 claimed → 6 verified / 1 panelled / 1 escalated, 2 killed**; 5 distinct mechanisms (one found twice by two lenses); 0 false positives |
+| Opus fleet | 19 agents, ~1.69M tok, 27.9 min — **10 claimed → 10 verified, 0 killed**; 8 distinct mechanisms (one found twice); 0 false positives |
+| Cost ratio | Opus / Sonnet: **0.87× tokens, 1.78× wall-clock** — the cheaper fleet was the more expensive one in tokens this time |
+| Outcome | Union: **9 distinct findings → 9 fixes + 8 mutation-proven pins** in `7cf9be9` |
+
+| Finding (mechanism) | Sonnet | Opus | Real? |
+|---|---|---|---|
+| "Save match & amount" sends pick + typed grams in one PUT; the offer resent only the pick, so the server recomputed the source line's grams — the typed amount silently wiped | — | **HIGH** | yes — the run's most consequential finding |
+| The decision that raises the offer moves its row into the "Counted" group, collapsed whenever attention lines exist — the strip sat under a row nobody could see | — | **HIGH** | yes — and common: every confirm of a low-confidence line does exactly this |
+| API doc described the app's cleaned label; `item` is verbatim, parenthetical included | — | LOW | yes |
+| In-flight guard unpinned | — | LOW | yes |
+| An apply finishing after a decision on another row wiped that row's new offer | HIGH | MED | yes |
+| Dismissing a failed apply left the error set; the queue's advance rule never fires again | MED (×2 lenses) | MED | yes |
+| Strip buttons in a Wrap under a Row → unbounded width → "Not now" clipped off every phone sheet | HIGH | HIGH | yes (176 px over at 360 px) |
+| Queue advance rule unpinned | MED | MED | yes |
+| Receipt-clears-on-next-decision unpinned | LOW | LOW | yes |
+
+- **Sonnet would have shipped both HIGHs.** Neither is exotic: the grams wipe is the product's own
+  "Save match & amount" button followed by the offer it raises; the collapsed group is the default
+  state of the sheet whenever any line needs attention. Opus found both through the cubit-state and
+  sheet-render lenses by tracing what the decision DOES to the row (status → bucket → group) rather
+  than what the new code does in isolation. Sonnet's cubit lens found the race — a real bug, and the
+  harder one to reproduce — but stopped at the state machine's edges.
+- **Opus missed nothing Sonnet found.** First run where one fleet's findings were a strict superset.
+  Its severities also tracked consequence better again (the race is a MED-class annoyance; Sonnet
+  rated it HIGH; the wiped grams is real data loss).
+- **Both fleets' verifiers were precise.** Opus's verifier traced the grams finding through the real
+  button (`match_fix_panel.dart:553-558`) and corrected the finder's scope ("the loss hits the SOURCE
+  line only"). Sonnet's verifier flagged its own duplicate.
+- **A harness lesson worth the hour it cost.** The strip's phone-width pin reported an 11 px overflow
+  AFTER the layout fix, at both 360 and 900 px. Five bisecting variants (clip, layout branch, icon,
+  label, intrinsic width, selection wrapper) all failed identically; a render-tree dump finally showed
+  Forui's button label measuring 266 px for 19 characters — **the widget-test fallback font renders
+  every glyph as a square as wide as the font size.** Loading the app's own faces (`FontLoader` under
+  the exact family names the two themes use: `OpenSans` and `packages/forui/Inter`) made the pin
+  honest, and only then could a four-digit count ("Apply to 1,198 recipes") be pinned too. **A width
+  assertion in a Flutter widget test without the real font is a lie in both directions.** Also: Forui's
+  `FButton` cannot flex its label (the content row is not flexible), so long labels need bounding by
+  design, not ellipsis.
+- **Running tally (dual-fleet runs so far: 2).** Sonnet has missed 3 of 4 HIGH-class items across the
+  two runs (1 of 2 in Run 032, 2 of 2 here) and 2 substantive MEDs; Opus has missed 1 HIGH-class item
+  (argued-down reach) and 2 MEDs. Cost of the second fleet: +1.10× tokens (032), −0.13× (033).
+  **Verdict after two runs: a Sonnet-only review is not safe on this codebase; an Opus-only review
+  would have been safe on this run but not on the last one.** Keep running both.
