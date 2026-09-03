@@ -1664,3 +1664,59 @@ commit has none, and the fallback (a file the branch created) only proves the wo
 not that it contains the commit. A better fallback for this case: a string the commit ADDED, grepped in the
 sentinel-less preflight (`git grep -c ftsWidenedSetting` here would have been exact). Worth adding to the
 preflight as a second sentinel form: `{ path }` or `{ path, contains }`.
+
+## Run 031 — SaltToTaste, a branding + tab-title commit; the lens that never ran found the real bug (2026-09-02)
+
+| | |
+|---|---|
+| Target | `31ea19c` — PWA manifest/icons plus a `DocumentTitle` widget that names the browser tab after the current page (re-asserting on Back via `ModalRoute` dependencies). ~100 lines of production change, ~200 of tests. Chosen because the widget's correctness rests on Flutter route semantics the author had read but not measured |
+| Shape | Bundle via `scriptPath`, 5 lenses: title-lifecycle, go-router-web, pwa-manifest-icons, logo-tool, pin-vacuity. Sentinel = `document_title.dart`, a file the commit CREATED. **First launch died after preflight** (`pipeline() expects an array`: I passed `lenses` as one prose string, not `[{key,prompt}]`). Relaunched with `resumeFromRunId` |
+| Fleet | 18 agents, ~1.42M tok, ~33.7 min — plus a direct 1-agent re-run of the lost lens: ~217k tok, ~17.7 min |
+| Results | Fleet: **7 claimed → 5 verified / 1 killed (reachability) / 1 ENVIRONMENT → 4 fixes** in `55791c0`. Re-run lens: **2 findings (1 MED reproduced, 1 LOW argued) → 1 fix** in `63dc6c7`, closing both. Mutation sweep 7 of 7 bite across the two commits |
+
+**The lens that returned ENVIRONMENT was the one that mattered.** The go-router-web finder's worktree
+had been provisioned from the *evidence-gated* repo — `git checkout --detach 31ea19c` → `fatal: unable to
+read tree` — so it did no review and said so. The other agents "succeeded" in worktrees under the SAME
+wrong repo because one of them had fetched SaltToTaste by absolute path into it (22 foreign branches and
+the objects ended up in `evidence-gated-code-review/.git`). Cause, from the two launches: the first
+launch's preflight worktree sat under SaltToTaste; between it and the relaunch my shell `cd`'d into the
+evidence repo to grep the bundle, and the relaunch's worktrees followed the shell's cwd. Re-run as a
+direct agent on the real tree, that lens produced the run's only MED: **after a save, the editor's
+`go('/r/<slug>')` keeps a deep-linked detail page in place (same route-pattern key) and it never reloads —
+the page and the tab showed the pre-edit recipe until a browser refresh.** Reproduced with the real page
+over the committed contract golden. A card-opened page (push, random key) was rebuilt and never showed it,
+which is exactly why nobody had seen it: developers open recipes from cards, users open shared links.
+
+- **The kill was right and still hid the bug.** The fleet's "same-key `go()` keeps recipe A's name while B
+  loads" claim was killed 3–0 on reachability (no recipe-to-recipe `go()` exists), with every refuter
+  confirming the MECHANISM. The re-run lens found the reachable sibling of that mechanism — save → `go()`
+  to the *same* recipe. A reachability kill should be logged as *latent, mechanism real* and handed to the
+  critique with "find a reachable caller of this mechanism"; here the critique stage never saw it because
+  the finding died before the panel's output reached it.
+- **Fix shape: the repository announces, the pages listen — not router tricks.** The reviewer's suggested
+  fix (carry a version in `extra`, re-key the page) only covers the save path. The codebase already had
+  `favoriteChanges`; a `recipeChanges` stream fed by create/update/delete let the detail cubit reload its
+  own recipe and any loaded grid reload on any change, covering the LOW sibling (home grid kept after a
+  delete) for free. Then the editor pops instead of `go()`ing, so a card-opened page is not rebuilt on top
+  of a page that has already refetched: exactly one reload per save, pinned in both shapes.
+- **Five verified fleet findings, all real, all small.** qlmanage flattens SVG onto opaque white, so the
+  "favicon disc" icons shipped with white corners (two lenses found it independently); `check=True` on
+  qlmanage was a dead guard (it exits 0 and writes a PNG for `not an svg at all`); `short_name` is 13
+  chars against Chrome's 12 (author kept the brand string — a decision, logged); and the router pin only
+  exercised first-mount, so a Title-shaped widget passed it — the Back path was pinned only via
+  MaterialPageRoute. Now pinned over the real `_fadePage` with a one-initState-across-push/pop assertion.
+
+**Three harness lessons, all mine.** (1) I first pinned "pop does not rebuild the page" by counting
+`pageBuilder` calls — go_router calls the builder again on pop while KEEPING the route's State; the
+right proxy is an `initState` counter. (2) A widget test's clock is fake: `await repo.updateRecipe(...)`
+outside any pump hung forever (Dio's pipeline never got an event-loop turn), and `--timeout 60s` never
+fired because it is measured on the same fake clock — the run looked stuck in pub. Wrap repository calls
+in `tester.runAsync`, and use `pumpEventQueue()` for event-driven reloads in cubit tests. (3) `dart format`
+rewrapped a test I had just inserted, so the block anchors of my NEXT edit missed and the script died after
+printing an earlier success line — twice. Print before anchoring, or edit by the test's span.
+
+**Bundle items surfaced:** worktrees follow the shell cwd (launch only from the project root; or the
+bundle should pass an explicit repo root); an ENVIRONMENT result must be re-run before the review counts as
+coverage (the summary line said "1 ENVIRONMENT" and it was easy to read past); `lenses` needs an
+args-shape check with a clear message; fleets leave worktrees and `worktree-wf_*` branches behind by the
+hundred (70 worktrees + 209 branches in SaltToTaste, 22 + 22 in the evidence repo, removed today).
