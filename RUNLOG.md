@@ -1871,3 +1871,48 @@ exist yet; both were mine to write.
   misses: Sonnet 5, Opus 2. Empty-lens incidents: Sonnet 1 run of 3. Cost of the Opus fleet over Sonnet:
   1.10×, 0.87×, 1.46× tokens. **Verdict unchanged: Sonnet-only is not safe; on this run Opus-only would
   have been.**
+
+## Run 035 — SaltToTaste search-cache visibility, dual-fleet run 4: Opus a superset for the third time, Sonnet's misses are the feature's own wire (2026-09-03)
+
+| | |
+|---|---|
+| Target | `c8519df` — every matches line carries `candidates_cached_at`; the admin search answers `query`/`cached`/`cached_at`; `fresh=true` bypasses and replaces the cache row; the fix panel shows a dated cache line with **Search live** under the candidates and under hand-search results; `relativeAge` wording. ~330 lines of production change, plus a mockup |
+| Shape | Same args twice, 5 lenses (cache-semantics, ui-behaviour, contract, pin-vacuity, mockup-fidelity), sentinel = the relative-age test file the commit created. Both launched from the project root; worktrees correct |
+| Sonnet fleet | 11 agents, ~1.16M tok, 14.4 min — **3 claimed → 3 verified**; two of five lenses returned NOTHING (ui-behaviour, contract) — the second run in a row with empty finders |
+| Opus fleet | 18 agents, ~1.62M tok, 20.8 min — **10 claimed → 10 verified**, 0 panelled; 10 distinct mechanisms |
+| Cost ratio | Opus / Sonnet: **1.39× tokens, 1.44× wall-clock** |
+| Outcome | Union: **10 distinct findings → 10 acted on** in `6bd06d3` (4 behaviour fixes, 6 pins); 7 of 7 mutants bite (the harness's first "SURVIVED" was a paraphrased anchor that never applied — see below) |
+
+| Finding (mechanism) | Sonnet | Opus | Real? |
+|---|---|---|---|
+| The cache line is gated on `candidates.isNotEmpty`, so a line FDC found NOTHING for — the cached-empty answer most worth refreshing — shows no age and no Search live | MED | LOW | yes — the headline behaviour fix |
+| `candidates_cached_at` looks the cache up under the REWRITTEN query; no test has a rewritten line, so the bare-itemKey regression is invisible (749/749 green) | MED | MED | yes — pinned on a cayenne + liqueur recipe |
+| `relativeAge` boundaries sampled only at interiors; every `<` → `<=` survives | LOW | LOW | yes — 14 boundary pins |
+| The line's cache line never names the query the approved mockup says is its point; the server never sends the key | — | LOW | yes — `candidates_query` on every line |
+| After Search live the line still dates the row it just replaced and re-arms the same spend | — | LOW | yes — the line reflects a live search for its own query |
+| Search live sends the item verbatim; a >120-char item gets a 422 | — | LOW | yes — the server's own query, capped |
+| The UTC→ISO conversion of `fetched_at` is unpinned; the raw SQLite form parses as LOCAL time (a 5 h shift) with 749/749 green | — | MED | yes — shape pinned on both wires |
+| The whole `fresh` wire is unpinned: dropping it at the button AND in the repository leaves 293/293 green | — | MED | yes — a fake repository records `fresh: true` |
+| The hand-search live branch has zero coverage (`live: false` survives) | — | LOW | yes |
+| The app-side parse of `candidates_cached_at` cannot be pinned by the golden (the value is redacted to a stand-in) | — | LOW | yes — a real ISO value in a parse pin |
+
+- **Fourth run; third consecutive strict Opus superset.** No HIGHs. Sonnet's two MED misses are both
+  pin-vacuity of the feature's OWN wire — the ISO shape every age depends on, and the `fresh` flag
+  the whole feature exists for. Its three findings were all real and one was the headline fix, but
+  it found 3 of 10 and, again, two of its five lenses came back empty. Two runs in a row now: the
+  Sonnet empty-lens rate is 4 of 10 lenses over Runs 034–035; Opus 0 of 10.
+- **Sonnet's severities ran higher than Opus's on the shared findings** (MED vs LOW on the hidden
+  line) — not a false positive, but a reminder that a single fleet's severity is a vote, not a
+  measurement. My own reading sided with Sonnet on that one: the hidden line was the behaviour fix.
+- **Mutation-harness miss, a new shape.** The mutate step asserted on a paraphrased anchor
+  (`if (fresh) 'fresh': 'true',` written from memory, not from the file), printed a traceback, and
+  the run step STILL ran and printed SURVIVED. Gate the run on the mutate's exit status
+  (`mut … && run …`), never sequentially. Re-run against the real line: killed.
+- **Bundle items (repeat):** an empty finder result should be routed as an ENVIRONMENT-class hole,
+  not counted as clean coverage; a sentinel of `{path, contains}` would let a commit with no new
+  file still prove the checkout.
+- **Running tally (4 dual-fleet runs).** HIGH-class misses: Sonnet 3 of 4, Opus 1 of 4. Substantive
+  MED misses: Sonnet 7, Opus 2. Empty-lens incidents: Sonnet 2 runs of 4 (4 lenses), Opus 0. Opus cost
+  over Sonnet: 1.10×, 0.87×, 1.46×, 1.39× tokens; 1.48×, 1.78×, 1.9×, 1.44× minutes. **Verdict
+  unchanged: Sonnet-only is not safe; Opus-only would have been safe on the last three runs and
+  not on the first.**
