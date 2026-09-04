@@ -48,6 +48,10 @@ const LENSES = a.lenses ?? []
 // runs compared in the RUNLOG (what did the cheaper fleet miss?).
 const MODEL = a.model
 const MODEL_OPT = MODEL ? { model: MODEL } : {}
+// Optional reasoning effort for the FIND stage only ('high' by default; 'xhigh'
+// or 'max' to measure whether deeper finders find more — compare in the RUNLOG).
+// Verify/Refute/Critique keep their measured tiers regardless.
+const FIND_EFFORT = a.effort || 'high'
 const CRITIC_FRAMINGS = a.criticFramings ?? [
   'COVERAGE: what failure MODE did no lens look for at all? Name the mode, then go look for it.',
   'CONTRACT: what does this code PROMISE — in its own comments, tests and docs — that it does not deliver? Read the promises, then check each one. For every gap you claim, POINT AT the exact promise (file:line of the comment, the test name, or the doc sentence) — no gap without its cited promise.',
@@ -314,7 +318,7 @@ const REF_LABEL = baseSha ? `${BASE} @ ${baseSha.slice(0, 12)}` : BASE
 // Find
 // ---------------------------------------------------------------------------
 phase('Find')
-log(`Reviewing ${PATHS || '(unspecified paths)'} vs ${REF_LABEL} — ${LENSES.length} lenses, evidence-gated adjudication${MODEL ? `, model ${MODEL}` : ''}.`)
+log(`Reviewing ${PATHS || '(unspecified paths)'} vs ${REF_LABEL} — ${LENSES.length} lenses, evidence-gated adjudication${MODEL ? `, model ${MODEL}` : ''}${FIND_EFFORT !== 'high' ? `, find effort ${FIND_EFFORT}` : ''}.`)
 
 const results = await pipeline(
   LENSES,
@@ -336,7 +340,7 @@ ${RULES}`,
         phase: 'Find',
         schema: FINDING_SCHEMA,
         isolation: 'worktree',
-        effort: 'high',
+        effort: FIND_EFFORT,
         ...MODEL_OPT,
       },
     ),
