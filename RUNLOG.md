@@ -1877,8 +1877,8 @@ exist yet; both were mine to write.
 | | |
 |---|---|
 | Target | `c8519df` — every matches line carries `candidates_cached_at`; the admin search answers `query`/`cached`/`cached_at`; `fresh=true` bypasses and replaces the cache row; the fix panel shows a dated cache line with **Search live** under the candidates and under hand-search results; `relativeAge` wording. ~330 lines of production change, plus a mockup |
-| Shape | Same args twice, 5 lenses (cache-semantics, ui-behaviour, contract, pin-vacuity, mockup-fidelity), sentinel = the relative-age test file the commit created. Both launched from the project root; worktrees correct |
-| Sonnet fleet | 11 agents, ~1.16M tok, 14.4 min — **3 claimed → 3 verified**; two of five lenses returned NOTHING (ui-behaviour, contract) — the second run in a row with empty finders |
+| Shape | Same args twice, 4 lenses (cache-semantics, ui-behaviour, contract, pin-vacuity), sentinel = the relative-age test file the commit created. Both launched from the project root; worktrees correct |
+| Sonnet fleet | 11 agents, ~1.16M tok, 14.4 min — **3 claimed → 3 verified**; two of four lenses returned NOTHING (ui-behaviour, contract) — the second run in a row with empty finders |
 | Opus fleet | 18 agents, ~1.62M tok, 20.8 min — **10 claimed → 10 verified**, 0 panelled; 10 distinct mechanisms |
 | Cost ratio | Opus / Sonnet: **1.39× tokens, 1.44× wall-clock** |
 | Outcome | Union: **10 distinct findings → 10 acted on** in `6bd06d3` (4 behaviour fixes, 6 pins); 7 of 7 mutants bite (the harness's first "SURVIVED" was a paraphrased anchor that never applied — see below) |
@@ -1899,8 +1899,8 @@ exist yet; both were mine to write.
 - **Fourth run; third consecutive strict Opus superset.** No HIGHs. Sonnet's two MED misses are both
   pin-vacuity of the feature's OWN wire — the ISO shape every age depends on, and the `fresh` flag
   the whole feature exists for. Its three findings were all real and one was the headline fix, but
-  it found 3 of 10 and, again, two of its five lenses came back empty. Two runs in a row now: the
-  Sonnet empty-lens rate is 4 of 10 lenses over Runs 034–035; Opus 0 of 10.
+  it found 3 of 10 and, again, two of its four lenses came back empty. Two runs in a row now: the
+  Sonnet empty-lens rate is 4 of 9 lenses over Runs 034–035; Opus 0 of 9.
 - **Sonnet's severities ran higher than Opus's on the shared findings** (MED vs LOW on the hidden
   line) — not a false positive, but a reminder that a single fleet's severity is a vote, not a
   measurement. My own reading sided with Sonnet on that one: the hidden line was the behaviour fix.
