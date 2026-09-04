@@ -1916,3 +1916,55 @@ exist yet; both were mine to write.
   over Sonnet: 1.10×, 0.87×, 1.46×, 1.39× tokens; 1.48×, 1.78×, 1.9×, 1.44× minutes. **Verdict
   unchanged: Sonnet-only is not safe; Opus-only would have been safe on the last three runs and
   not on the first.**
+
+## Run 036 — Find-stage effort measured: `xhigh` vs the recorded `high` fleets on the same commit (2026-09-04)
+
+| | |
+|---|---|
+| Question | Is `xhigh` worth using in place of `high` for the Find stage? Asked 2026-09-04; no run had ever measured a finder tier other than `high` |
+| Design | `args.effort` added to the bundle (`e3905d0`; Find stage only — Verify/Refute/Critique keep their measured tiers). Two fleets relaunched on `c8519df` with Run 035's args byte-for-byte plus `effort: 'xhigh'`; Run 035's two `high` fleets are the controls. Known set = the 10 distinct findings of Run 035 (all real, all fixed in `6bd06d3`) |
+| Fix | The two new findings are real and fixed in `9646dbc` (3 of 3 mutants bite; server 753, app 302) |
+
+| Fleet | Agents | Tokens | Min | Claimed → verified | Empty lenses | Of the 10 known | New |
+|---|---|---|---|---|---|---|---|
+| Sonnet `high` (035) | 11 | 1.16M | 14.4 | 3 → 3 | 2 of 4 | 3 | 0 |
+| Sonnet `xhigh` | 13 | 1.34M | 16.3 | 5 → 5 | 1 of 4 | 5 | 0 |
+| Opus `high` (035) | 18 | 1.62M | 20.8 | 10 → 10 | 0 | 10 | — |
+| Opus `xhigh` | 17 | 1.68M | 30.3 | 9 → 9 (6 mechanisms) | 0 | 4 | **2** |
+
+| Finding (mechanism) | S-high | S-xhigh | O-high | O-xhigh | Real? |
+|---|---|---|---|---|---|
+| Cache line hidden for a line FDC found nothing for (the headline behaviour fix) | MED | MED | LOW | — | yes |
+| `candidates_cached_at` rewrite lookup unpinned | MED | MED | MED | LOW | yes |
+| `relativeAge` boundaries unpinned | LOW | LOW | LOW | — | yes |
+| App-side timestamp parse unpinnable via the redacted golden | — | MED | LOW | MED | yes |
+| Hand-search live branch unpinned | — | MED | LOW | — | yes |
+| Search live sends the verbatim item; >120 chars → 422 | — | — | LOW | LOW/MED/LOW/LOW (4 lenses, corpus-measured: 4 real lines) | yes |
+| UTC→ISO conversion unpinned | — | — | MED | LOW | yes |
+| `fresh` wire unpinned end to end | — | — | MED | — | yes |
+| Line never names its query; stale line after Search live | — | — | LOW, LOW | — | yes |
+| **NEW: `fresh=true` with a no-hits answer evicts the shared cached candidates for good** (empty row = hit, no expiry; the compute path never asks again) | — | — | — | **MED** | **yes — fixed** |
+| **NEW: the results line's Search live refreshes the BOX text, not the search it names** | — | — | — | LOW | yes — fixed |
+
+- **`xhigh` is not a superset of `high` for either model.** Sonnet went from 3 to 5 of the known set
+  (both extras are pin gaps) for +16% tokens and +13% wall-clock, and still missed the same two
+  MEDs it missed at `high` (the ISO shape and the `fresh` wire). Opus at `xhigh` found only 4 of the
+  10 it had found at `high` — it missed the headline behaviour fix — but found the one MED that no
+  fleet of any configuration had found, at +4% tokens and +46% wall-clock. Effort changed WHAT was
+  found more than HOW MUCH: four Opus-`xhigh` lenses converged on the same 120-char item (each with a
+  corpus count), where the `high` fleet had spread across ten mechanisms.
+- **The new MED needed depth, not breadth.** It is a state-over-time argument (an empty row is a
+  cache HIT; nothing expires; the compute path trusts hits), reproduced with a real test against the
+  recorded fixtures — and the same lens at `high` had returned nothing structural about eviction.
+  This is the kind of finding a deeper tier buys; it is also the kind a second independent fleet
+  buys, and Run 035's two `high` fleets had already shown neither one was complete.
+- **Verdict:** keep `high` as the default Find tier. The between-run variance (the same model at two
+  tiers found different halves of the set) is larger than the effort effect, so the marginal spend
+  buys more as a second independent fleet than as a deeper single one. `args.effort` stays in the
+  bundle for a deliberate deep pass on a change whose risk is stateful (caches, migrations, sweeps)
+  — where this run says `xhigh` finds what `high` does not. Not a standing change.
+- **Evidence quality at `xhigh` was high in both fleets:** 0 panelled, 0 escalated, every claim
+  reproduced or measured; Opus-`xhigh`'s verifier wrote a five-point reachability trace and narrowed
+  the claim itself (FDC errors do not evict — only a 200 with no foods).
+- **Harness note:** the Sonnet lens that came back empty at `xhigh` was cache-semantics — the very
+  lens that found the new MED on Opus. An empty lens is a hole, not a pass (bundle item, third time).
