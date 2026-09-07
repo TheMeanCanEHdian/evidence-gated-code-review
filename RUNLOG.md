@@ -1968,3 +1968,26 @@ exist yet; both were mine to write.
   the claim itself (FDC errors do not evict — only a 200 with no foods).
 - **Harness note:** the Sonnet lens that came back empty at `xhigh` was cache-semantics — the very
   lens that found the new MED on Opus. An empty lens is a hole, not a pass (bundle item, third time).
+
+## Run D3 — a DESIGN review, not a code review: the ingredient-dictionary proposal (2026-09-07)
+
+| | |
+|---|---|
+| Subject | A written design (scratchpad `design-review/PROPOSAL.md`, ~1,000 words) for moving "ingredient X means FDC food Y" out of per-line rows into a dictionary table — with the null hypothesis (patch the per-line model) stated in the same document |
+| Shape | 7 attackers (semantics, data model, engine, UX, contract, devil's advocate for the null hypothesis, third-design) at high → 54 objections (7 HIGH, 33 MED, 15 LOW; 0 empty lenses) → 16 independently checked (cap) at medium → 1 judge at high. Session model, single fleet (the dual-fleet rule is for code reviews). 24 agents, 2.25M tokens, 17 min; repo read-only, `git status` clean before and after |
+| Verdict | **reject for the third design**: a human-only `ingredient_decisions(item_key PK, fdc_id, description, data_type, decided_by, decided_at)` consulted first by the compute, plus carry-by-raw, a matcher version in the staleness hash, and a GROUP BY queue — tens to ~150 lines against ~2,000 for the proposal |
+| Checked objections | 16: 8 hold, 6 partly, 2 downgraded to LOW; my proposal was wrong in three verified places (an ingredient-level 'zero' status would blank ~1,056 measured seasoning lines; the migration seed would run before item_key exists on ≤v8 databases; "item_key derived at every save" named a writer that does not exist — only the bulk job ever computes) |
+| Killed | 10 objections, incl. the ones I had listed as the design's main risks: context-dependent bare keys occur 0 times in the corpus (only 'tomatoes', a normalizer bug); the 523-line fan-out is ~130 ms with 0 FDC calls; the queue's "7:1" shrink counted lines that never queue |
+
+- **The proposal's author (me) had the key risk in the risk list and proposed it anyway.** 'zero' per
+  ingredient was bullet two of "known risks"; three lenses measured it as data corruption. Writing
+  risks down is not the same as taking them seriously — a review that MEASURES the risk is.
+- **The null hypothesis in the document is what made the verdict possible.** Two lenses argued for it
+  with a prototype (+50/−18 lines, 186 tests green) and a measured coverage comparison; the judge
+  could weigh cost against the one gap the patch leaves (a decision has no home of its own —
+  reproduced). Without it the review would have amended the dictionary instead of questioning it.
+- **The verify cap bit.** 16 of 40 HIGH/MED objections were checked, taken in lens order, which left
+  all five UX HIGHs and the null-hypothesis HIGHs unchecked (the judge still read them). Next time:
+  order the verify queue by severity, then by lens diversity, before applying the cap.
+- **Cost:** the full dictionary as amended by the seven lenses becomes a strict superset of the third
+  design; nothing built for the third design is thrown away if the full one is ever wanted.
