@@ -2026,3 +2026,34 @@ exist yet; both were mine to write.
   MED misses: Sonnet 9, Opus 2. Empty-lens incidents: Sonnet 3 runs (5 lenses), Opus 1 run (1 lens).
   Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16× tokens. **Verdict unchanged: neither
   fleet alone is safe on this codebase; the union has been strictly better than either on 3 of 5 runs.**
+
+## Run D4 — design review of the RANKER proposal, measured on a cached diagnostic set; interrupted by a session limit and carried over (2026-09-08)
+
+| | |
+|---|---|
+| Subject | `PROPOSAL-ranker.md` (SaltToTaste `.claude/diag/2026-09-08/`): four rules — R1 head-noun dock, R2 description-category dock, R3 composite/brand dock, R4 rewrites — plus the null hypothesis (rewrites only) and a third design (IDF token weighting), with a measurement protocol: recompute 69 corpus recipes (878 lines, every FDC answer cached from the 2026-09-08 diagnostic sweep) with a provider that THROWS on any network call, diff against `baseline.tsv`, report (a) wrong foods fixed, (b) correct lines regressed, (c) counted lines whose description lacks the item's head noun |
+| Shape | 7 attackers in worktrees, each able to IMPLEMENT a rule and measure it; 16 verifications (severity-first, lens round-robin); 1 judge. Run 1 on the session model: all 7 attackers and 14/16 verifiers completed, then the session limit hit; the Opus relaunch failed outright on the same limit (8/8 agents 429). Continuation on Opus 5 after the reset: the 2 cut-off verifications + the judge over the carried-over dossier (journal results survive a stopped run) |
+| Verdict | **adopt with changes**: ship R1 (with six extraction fixes), R3 at −0.40 trimmed to 9 marker families + a brand dock that must never ship without R1, and 13 cache-verified rewrites; DROP R2 (five independent measurements: any exemption list either regresses correct lines or reopens the hole), DROP IDF (kills 30 'garlic cloves' lines), DROP identity-based coverage (mints ~10 new confident wrong foods) |
+| Measured | Shipped bundle on 878 lines: (a) 19 of 31 counted-wrong lines fixed or out of counted, 15 landing on the RIGHT food; (b) ZERO correct lines regressed; (c) 10 → 0; review queue SHRINKS (check 136 → 127); per-rule ablations show no single rule does it — R1 alone grows the queue, R3 alone harms one broth, R4 alone leaves every composite counted |
+
+- **The finding nobody measured until the judge did: the combination.** Every attacker measured a
+  rule in isolation and condemned it on its own numbers (R1's false docks; R1 parking spices in
+  `check`; the brand dock's SWANSON harm). Each objection was TRUE of the rule alone and FALSE of
+  the bundle — R4 lifts the spice lines R1 parks; R1 removes the brand dock's one harm. The judge
+  ran the ablation grid (R1, R3, R4, R1+R3, R3+R4, all) and the bundle is the only cell that
+  passes (a)(b)(c). Lesson for the bundle: when a proposal is a SET of rules, one lens must
+  measure the set, not just its parts.
+- **Measurement beats argument, again.** 50 objections, 16 verified, 0 killed at verification — and
+  yet the verdict rejected half the design and kept the other half, because the judge could re-run
+  every claim in seconds. The cached-diagnostic-set method (real FDC answers, free recompute, a
+  throwing provider as proof) is the reusable asset here.
+- **Harness lessons:** (1) a stopped workflow's completed results live in `journal.jsonl` and can be
+  judged later — nothing was lost; (2) a rate limit kills a fleet all at once (8/8), so a relaunch
+  should wait for the reset, not retry; (3) the verify schema should carry the objection title (the
+  judge had to match verdicts by evidence text); (4) `isolation: 'worktree'` reused worktree paths
+  across agents in the same run — two attackers found "a prior occupant's" edits in place and had to
+  stash them; worth a bundle note.
+- Six open questions went to the user (the unmeasured 'sandwich'/cookie guard; a second recorded
+  mini-sweep for 12 still-wrong lines; the 'juice from N lemons' family belongs in the normalizer;
+  the count-noun coverage cap as the next design round; a 'no candidate carries the head noun'
+  flag for the review row; whether to keep the switched harness).
