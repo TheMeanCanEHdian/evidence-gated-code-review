@@ -2057,3 +2057,52 @@ exist yet; both were mine to write.
   mini-sweep for 12 still-wrong lines; the 'juice from N lemons' family belongs in the normalizer;
   the count-noun coverage cap as the next design round; a 'no candidate carries the head noun'
   flag for the review row; whether to keep the switched harness).
+
+## Run 038 — SaltToTaste ranker (Batch C), dual-fleet run 6: two Sonnet HIGHs Opus missed, three Opus MEDs Sonnet missed, and Sonnet's empty lens was where they lived (2026-09-08)
+
+| | |
+|---|---|
+| Target | `8ac8936` — `matcherVersion` 3: head-noun dock (`headNounOf`), composite dock −0.40 with stemmed markers, ALL-CAPS brand dock, ~30 verified query rewrites, "juice from 1 lemon" normalizer, `candidates_name_ingredient` on the matches body and the fix panel's "nothing names this ingredient" note. 14 files |
+| Shape | Same args twice, 5 lenses (head-noun, docks, rewrites-normalizer, contract-app, pin-vacuity), sentinel = `decision_rekey.dart`. Find at `high` (standing rule) |
+| Sonnet fleet | 16 agents, 20.3 min — **7 claimed → 7 verified**, 1 EMPTY lens (contract-app); 6 distinct mechanisms (two lenses converged on the post-rewrite head) |
+| Opus fleet | 18 agents, 41.8 min — **9 claimed → 9 verified**, 0 empty lenses; 9 distinct mechanisms |
+| Tokens | Summed from the subagent transcripts (the notification carries none): new tokens (cache-create + output) Sonnet 3.35M, Opus 4.07M — **1.22×**; total incl. cache reads 87.8M vs 130.8M — 1.49×. Earlier rows used the notification's figure, so compare ratios, not magnitudes |
+| Cost ratio | Opus / Sonnet: **1.22× new tokens, 2.06× wall-clock** |
+| Outcome | Union: **13 mechanisms → 12 fixed + 1 deferred (fresh pasta, LOW)** in `00a4b00`; 14 mutants bite; diagnostic set re-measured cache-only: 0 regressions |
+
+| Finding (mechanism) | Sonnet | Opus | Nature | Real? |
+|---|---|---|---|---|
+| The brand rule is `\b[A-Z]{3,}\b`: "McDONALD'S, McFLURRY with OREO cookies" has a lowercase "Mc" inside each token, escapes, and counts at 0.88 for 'oreo cookies' | **HIGH** | — | behaviour; one-step (a regex's character class); reproduced on the recorded answer | yes — **Opus missed it** |
+| `headNounOf` runs on the POST-rewrite query, so most of the commit's own rewrite targets get a null or a form-word head ('cumin seeds' → seed, 'shrimp raw' → raw, 'spices pepper white' → null): the dock is off or aimed at a form word exactly where the rewrites were meant to help | **HIGH** + MED (2 lenses) | — | behaviour; one-step (a function fed the wrong stage's output); reproduced + measured per target | yes — **Opus missed it** |
+| 'rib'/'ribs' is a count noun, so 'short ribs' → 'short', 'baby back ribs' → 'back' (19 corpus lines) | MED | — | behaviour; reproduced; needed the corpus to settle (72 lines count celery by the rib, 25 name a cut → 'rib' counts only after 'celery') | yes |
+| Hyphen splitting and trailing qualifiers: 'bone-in' → 'in', '… with skin' → 'skin' | LOW | — | behaviour; reproduced; the fix (skip a preposition and its object) also un-broke 'thai with salt preserved radish', which my first fix (cut at " with ") had turned into 'thai' — caught by the re-measure | yes |
+| The 'bun'/'roll' composite markers dock FDC's OWN hamburger-bun records ("Roll, white, hamburger bun"): 15 corpus lines fall from 0.857 to 0.457, under the counting gate | — | MED | behaviour; cross-layer (the dock hits the records the query is for); reproduced + corpus count | yes — **Sonnet missed it** |
+| The review sheet tells the admin a held-out weak match "is counting now" while `recomputeTotals` skips it | — | MED | contract/app wording vs engine; reproduced through the widget test; Sonnet's contract-app lens came back EMPTY | yes — **Sonnet missed it** |
+| The "every rewrite target" pin iterates the LIVE table, so a deleted rewrite is simply not tested ('bacon' → "Bacon bits" again, suite green) | — | MED | pin-vacuity; reproduced by deletion | yes — **Sonnet missed it** |
+| A measurement unit becomes the head on "<herb> or ¼ teaspoon dried" (14 corpus lines): every candidate takes −0.30 and the correct herb falls under the gate | — | LOW | behaviour; measured on a recorded herb answer | yes |
+| `candidates_name_ingredient` judged the eight shown candidates, not the answer: "Peppers, hot chile, sun-dried" is 11th of 16 for 'thai chiles', so the sheet's "nothing names this ingredient" note was false | — | LOW | behaviour; measured; I rate it MED (a false note steers the admin to a hand search) | yes |
+| The pasta-shape rewrites are blind to 'fresh': fresh fettuccine counts at dry density with confidence 1.0 | — | LOW | behaviour; measured | yes — deferred |
+| API.md: `candidates_name_ingredient` null "only when never searched" — the server also nulled a searched line | — | LOW | docs/contract; reproduced | yes |
+| 'with meat' composite phrase unpinned (removing it lifts a recorded record 0.44 → 0.84, suite green) | LOW | LOW | pin-vacuity; reproduced | yes |
+| The brand dock's USDA exemption unpinned (deleting it docks every "…USDA's Food Distribution Program" record) | LOW | MED | pin-vacuity; reproduced | yes |
+
+- **Sixth dual-fleet run; neither a superset, and the split is the sharpest yet.** Sonnet's two
+  HIGHs are single-step mechanical facts (what a regex's case class admits; a function applied to
+  the wrong stage's output), found by probing the code with the commit's own examples. Opus's three
+  MEDs are cross-layer consequences (a dock aimed at the very records the rewrite fetches; a UI
+  sentence contradicting the engine; a pin whose iteration hides a deletion) plus corpus-measured
+  reach (15 lines, 14 lines). The pattern from Runs 032–037 holds: Sonnet = one-step / mechanical,
+  Opus = consequence / state / contract.
+- **Sonnet's empty lens (contract-app) was exactly where Opus's wording MED and docs LOW lived.**
+  Fifth empty-lens incident for Sonnet in six runs; Opus has had one. An empty lens is a coverage
+  hole, not a pass — and this run shows what falls into it.
+- **A fix of a Sonnet LOW introduced a regression the re-measure caught** (cut at " with " → the
+  radish line's head became 'thai'). The cache-only recompute (0 provider calls, seconds) is what
+  made that visible before commit; without the diagnostic set it would have shipped.
+- **The new answer-flag pin needed a real corpus recipe read through the matches body over a
+  seeded cached answer** (no compute; the fixture holds no food details for 'thai chiles'). A
+  handler mutant that judges the shown candidates dies on it.
+- **Running tally (6 dual-fleet runs).** HIGH-class misses: Sonnet 4 of 8, Opus 4 of 8. Substantive
+  MED misses: Sonnet 12, Opus 2. Empty-lens incidents: Sonnet 4 runs (6 lenses), Opus 1 run (1 lens).
+  Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×, 1.22× tokens. **Verdict unchanged:
+  neither fleet alone is safe on this codebase; the union beat either alone on 4 of 6 runs.**
