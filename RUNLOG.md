@@ -1991,3 +1991,38 @@ exist yet; both were mine to write.
   order the verify queue by severity, then by lens diversity, before applying the cap.
 - **Cost:** the full dictionary as amended by the seven lenses becomes a strict superset of the third
   design; nothing built for the third design is thrown away if the full one is ever wanted.
+
+## Run 037 — SaltToTaste ingredient decisions (Batch A), dual-fleet run 5: neither fleet a superset; Sonnet's HIGH was the one Opus missed (2026-09-07)
+
+| | |
+|---|---|
+| Target | `1ef127d` — migration 010 `ingredient_decisions` (a human food decision keyed by ingredient, consulted first by the compute), carry-by-raw + amount-edit re-attach in `matchAndCompute`, `matcherVersion` in the staleness hash, singular/accent-folded decision keys (`itemKeyFor`) beside an unchanged FDC query, canned-tomato form words, a versioned item-key backfill and a boot-time decision re-key. ~1,200 lines incl. 3 new test files |
+| Shape | Same args twice, 5 lenses (decision-semantics, carry-by-raw, keys-and-version, data-model, pin-vacuity), sentinel = the new `decision_rekey.dart`. Find at `high` (standing rule) |
+| Sonnet fleet | 13 agents, ~1.46M tok, 18.9 min — **4 claimed → 4 verified**, 1 empty lens; 2 distinct mechanisms (three lenses converged on the apply-to-all grams bug) |
+| Opus fleet | 15 agents, ~1.69M tok, 35.1 min — **6 claimed → 6 verified**, 1 empty lens; 5 distinct mechanisms |
+| Cost ratio | Opus / Sonnet: **1.16× tokens, 1.86× wall-clock** |
+| Outcome | Union: **5 mechanisms → 5 fixes + 6 pins** in `1fa9e26`; 6 of 6 mutants bite |
+
+| Finding (mechanism) | Sonnet | Opus | Nature | Real? |
+|---|---|---|---|---|
+| apply-to-all hands the singular KEY to the gram resolver, whose tables match on the line's words: every propagated "cup walnuts" lands with no grams | HIGH (×3 lenses) | MED | behaviour; one-step consequence of the key/query split; reproduced on two corpus recipes | yes |
+| A decided line moved AND amount-edited in one save falls through both carry branches → `auto` (a skip un-skips) | **HIGH** | — | behaviour; a two-condition state argument (neither branch fires); reproduced on the Bundt | yes — **Opus missed it** |
+| The amount-edit branch identifies "the line's own row" by POSITION: after a shift it copies a skip onto a different line of the same ingredient | — | **HIGH** + MED (2 lenses) | behaviour; state-over-time (carry first, then the stale row at the old position); reproduced on Steak Diane's two oil lines and the brownies' two flour lines | yes — **Sonnet missed it** |
+| The decision gate keys on the REQUEST (`fdc_id`/`confirmed` present) not on what landed: `{skipped, confirmed}` records the engine's guess as a person's decision | — | MED + LOW (2 lenses) | contract/behaviour; an if/else-if precedence argument; reproduced | yes |
+| The re-key pass judges a collision against a holder that is itself moving away and deletes a row over a collision that never happens | — | LOW | data model; order-dependent; reproduced with a chain | yes |
+
+- **Fifth dual-fleet run, and the first where Sonnet found a HIGH that Opus missed** — a genuine
+  two-condition case (moved AND edited) Opus's carry lens did not construct, while Opus found the
+  position-aliasing HIGH Sonnet did not. Neither is a superset. Both fleets' one shared finding was
+  the shallow one (a variable doing two jobs). The nature split holds a pattern from Runs 032–035:
+  Sonnet's catches are single-step consequences and combined-input cases; Opus's are
+  state-over-time arguments (what a stale row at an old position means after another branch ran)
+  and precedence/ordering reasoning (if/else-if chains, collision order).
+- **Both fleets had an empty lens** (Sonnet: data-model; Opus: pin-vacuity) — again counted as
+  coverage holes, not passes. Six mutants were run by hand instead.
+- **Verifiers narrowed two Opus claims** (the skip+fdc_id variant; the "any table key" scope of the
+  grams finding) without weakening them — the verify stage is doing its job at `medium`.
+- **Running tally (5 dual-fleet runs).** HIGH-class misses: Sonnet 4 of 6, Opus 2 of 6. Substantive
+  MED misses: Sonnet 9, Opus 2. Empty-lens incidents: Sonnet 3 runs (5 lenses), Opus 1 run (1 lens).
+  Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16× tokens. **Verdict unchanged: neither
+  fleet alone is safe on this codebase; the union has been strictly better than either on 3 of 5 runs.**
