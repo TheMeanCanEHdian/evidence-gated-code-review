@@ -2106,3 +2106,50 @@ exist yet; both were mine to write.
   MED misses: Sonnet 12, Opus 2. Empty-lens incidents: Sonnet 4 runs (6 lenses), Opus 1 run (1 lens).
   Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×, 1.22× tokens. **Verdict unchanged:
   neither fleet alone is safe on this codebase; the union beat either alone on 4 of 6 runs.**
+
+## Run 039 — SaltToTaste grouped nutrition queue (Batch B), dual-fleet run 7: Opus caught the corpus-scale reach bug Sonnet missed, Sonnet caught the decided-row pill Opus missed; grouping-sql came back empty on BOTH fleets (2026-09-09)
+
+| | |
+|---|---|
+| Target | `c7d811e` — `?group=item` mode on the admin review queue (one constant SQL text: CTE + window function for the example line, worst-member bucket, synthetic key for unkeyed rows, group counts per bucket), food-agnostic `others`/`others_lines`/`apply_to_all` with a confidence-1 exclusion, the app's per-bucket grouped toggle, the group row, the strip's kept-food sentence. 34 files, a mockup-first build by a server+app builder pair |
+| Shape | Same args twice, 5 lenses (grouping-sql, reach-semantics, app-state, contract-docs, pin-vacuity), sentinel = the new `nutrition_review_groups_test.dart`. Find at `high` (standing rule) |
+| Sonnet fleet | 15 agents, 14.8 min — **3 claimed → 2 verified + 1 escalated (LOW)**, 2 EMPTY lenses (grouping-sql, contract-docs); 3 mechanisms |
+| Opus fleet | 20 agents, 40.6 min — **9 claimed → 8 verified + 1 panelled (argued, survived)**, 1 EMPTY lens (grouping-sql); 9 mechanisms |
+| Tokens | Summed from the subagent transcripts (new = cache-create + output + input): Sonnet 3.44M, Opus 4.55M — **1.32×**; total incl. cache reads 73.8M vs 101.5M (1.38×) |
+| Cost ratio | Opus / Sonnet: **1.32× new tokens, 2.74× wall-clock** |
+| Outcome | Union: **11 mechanisms → 11 fixed or pinned** in `61dc559` by a fixer pair + verifier loop (the verifier added 2 defects of its own: an unpinned ORDER BY clause, a paging cursor left advanced after a failed toggle); 11 mutants die |
+
+| Finding (mechanism) | Sonnet | Opus | Nature | Real? |
+|---|---|---|---|---|
+| The same-food exclusion was `confidence < 1`, so a confirm on a COUNTED line counted and rewrote counted 0.92 siblings — 302 flour lines recomputed inside one PUT at corpus scale | — | **MED** | behaviour; threshold reasoning carried to corpus scale (measured 302 / 228 lines); reproduced | yes — **Sonnet missed the highest-impact finding** |
+| A decided row (overridden without an amount) in a flagged bucket was a member of its ingredient's group, so the reach pill promised lines the apply never touches | **MED** | — | behaviour; a combined state (decided status × flagged bucket); reproduced | yes — **Opus missed it** |
+| "N other recipes use X with a different match" false once the count was food-agnostic | MED | LOW (panel) | wording vs semantics; reproduced by Sonnet, argued by Opus | yes — both |
+| `setGrouped` writes the per-bucket memory before the reload and lets the failure escape; the next unrelated reload flips the unit by itself | — | MED | state-over-time (async ordering); reproduced | yes |
+| The "Confirm as-is is unavailable" warning keyed on the group aggregate, the button on the example line's grams | — | LOW | UI logic vs the pane's gate; reproduced | yes |
+| API.md: group `item` is null on text drift, not "exactly what …/matches reports" | — | LOW | docs; reproduced | yes |
+| The example rule's `confidence` clause survives deletion (fixture never has the lowest member without grams) | — | MED | pin-vacuity; measured on a copy of the live DB | yes |
+| `review_title`, `position` and the key tie-break survive deletion (insertion order) | — | LOW | pin-vacuity; measured | yes — the key clause is unobservable by data (GROUP BY already yields key order), pinned as a SQL-text check |
+| `loadMore` dropping `grouped` survives (no grouped paging test) | — | LOW | pin-vacuity; measured | yes |
+| The stale-line guard on `item` survives | — | LOW | pin-vacuity; measured | yes |
+| The Skipped guard in `groupedFor` survives (the toggle is hidden there, so nothing drives it) | LOW (escalated) | — | pin-vacuity; reproduced | yes |
+
+- **Seventh dual-fleet run; neither a superset.** Opus found the finding that mattered most — a
+  threshold written as `< 1` where the intent was the flagged threshold, with the blast radius
+  measured on the corpus — plus the async-ordering bug and five vacuous pins. Sonnet found the one
+  combined-state case Opus did not construct (a decided row inside a flagged bucket) and the one
+  pin Opus skipped. The nature split holds for the seventh time: Sonnet = combined-input /
+  mechanical; Opus = consequence at scale, state-over-time, and what the suite does not prove.
+- **grouping-sql was EMPTY on both fleets** — nobody claimed anything against the new SQL through
+  that lens, yet both SQL-semantic bugs of this run (the threshold, the decided-row key) arrived
+  through reach-semantics. A lens that reads "check the SQL" drew nothing; lenses that ask "what
+  happens over time to the rows this SQL touches" drew the real findings. Worth remembering when
+  writing lenses: name the consequence, not the artefact.
+- **The fixer-pair + verifier loop found two more defects on its own** (an ORDER BY clause the
+  first pin could not observe; `_nextPage` reset before a reload that then failed) — the same
+  shape of result the review fleets produce, at a fraction of the cost, but only because the
+  review had already named where to look.
+- **Running tally (7 dual-fleet runs).** HIGH-class misses: Sonnet 4 of 8, Opus 4 of 8 (no HIGHs
+  this run). Substantive MED misses: Sonnet 15, Opus 3. Empty-lens incidents: Sonnet 5 runs
+  (8 lenses), Opus 2 runs (2 lenses). Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×,
+  1.22×, 1.32× tokens. **Verdict unchanged: neither fleet alone is safe on this codebase; the union
+  beat either alone on 5 of 7 runs.**
