@@ -2153,3 +2153,46 @@ exist yet; both were mine to write.
   (8 lenses), Opus 2 runs (2 lenses). Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×,
   1.22×, 1.32× tokens. **Verdict unchanged: neither fleet alone is safe on this codebase; the union
   beat either alone on 5 of 7 runs.**
+
+## Run 040 — SaltToTaste sweep efficiency batch, dual-fleet run 8: Sonnet's HIGH was a normalizer cut Opus called MED elsewhere; Opus 5.5 claimed 17 with 11 vacuous pins; or-split-and-sibling was Sonnet's empty lens (2026-09-26)
+
+| | |
+|---|---|
+| Target | `13030d0` — the efficiency batch from the library sweep's checkpoint-1 audit: FDC request counters; quantity leaks cut out of the keys (matcherVersion 4); equipment lines a confirmed zero; sibling cache lookup; lazy food detail (knownFood/gramsFor, no stand-in in the food cache); "A or B" split. 11 files, built by a builder+verifier workflow while the sweep ran |
+| Shape | Same args twice, 5 lenses (normalizer-regex, lazy-food-state, or-split-and-sibling, counters-and-logs, pin-vacuity), sentinel = the new `nutrition_sweep_audit_test.dart`. Find at `high`. First run with the Opus fleet on **Opus 5.5** (`claude-opus-5-5`, per the user's 2026-09-26 rule) |
+| Sonnet fleet | 15 agents, 29.0 min — **6 claimed → 6 verified**, 1 EMPTY lens (or-split-and-sibling); 6 mechanisms |
+| Opus 5.5 fleet | 30 agents, 44.6 min — **17 claimed → 15 verified + 2 panelled (argued, survived)**, 0 empty lenses; 6 behavioural mechanisms + 11 vacuous-pin findings |
+| Tokens | Subagent transcripts, new = cache-create + output + input: Sonnet 3.90M, Opus 5.5 5.05M — **1.29×**; total incl. cache reads 100.9M vs 85.6M (0.85× — the 5.5 fleet read less cache per agent) |
+| Cost ratio | Opus 5.5 / Sonnet: **1.29× new tokens, 1.54× wall-clock** |
+| Outcome | Union: **9 behavioural mechanisms + 14 pins → all closed** in `ecff617` by a fixer+verifier loop (one refix round: the edited-orphan path needed its own pin); every mutant dies |
+
+| Finding (mechanism) | Sonnet | Opus 5.5 | Nature | Real? |
+|---|---|---|---|---|
+| The " or N unit" cut drops the whole alternate food ("masa harina or 3 tablespoons cornstarch" → "masa harina"), corrupting query and decision key; a shipped pin codified it | **HIGH** | — | behaviour; one-step (a regex branch's span); reproduced on 4 corpus lines | yes — **Opus missed it** (its normalizer lens found the fruit-order case instead) |
+| The fruit move runs before the amount cut: "plus 1 tablespoon juice from 2 to 3 lemons" → "lemon", keyed with 15 whole-lemon lines | — | MED | behaviour; ordering of two rules; reproduced; corpus-wide diff (the only line hit) | yes — **Sonnet missed it** |
+| The or-split treats an EMPTY cached answer as a known query: "pancetta or bacon" loses its 25 candidates | — | MED | behaviour; a cache-state case; reproduced | yes — **Sonnet missed it** (its or-split lens was EMPTY) |
+| A decision on a lazily matched superseded (404) food is reverted by the next compute; each compute re-fetches the 404 | — | MED | state-over-time across three code paths; reproduced on bundt + tamale pie | yes — **Sonnet missed it** |
+| knownFood builds the cache-scan list eagerly: a full instr() scan before the line's own answer is read (164 ms at 13k rows) | — | MED | performance; measured | yes |
+| Retries ride the first attempt's budget grant, so real traffic can exceed 900/h under FDC trouble; the tally ≠ grants | MED | — | behaviour; a loop-vs-acquire ordering; reproduced with a fake 500 | yes — **Opus missed it** (its counters lens found the log wording instead) |
+| The bulk job's closing tally is the process total, not the job's | — | LOW | wording vs semantics; reproduced | yes |
+| A rewrite-keyed line falls back to the raw sibling phrase when the rewrite target is uncached | — | LOW (panel) | argued; plausible | yes (fixed by skipping the sibling for rewritten queries) |
+| The "563 of 563 equal" comment is false: hits are the detail rounded (54/70 fixture foods differ, < 1%) | MED | — | premise check; reproduced | yes — comment fixed, trade-off documented and pinned |
+| Sibling precedence (own answer first) and own-query ranking unpinned | MED | MED | pin-vacuity | yes — both |
+| Equipment words unpinned (4 words Sonnet; 8 words + the candidatesForLine guard Opus) | MED | LOW | pin-vacuity | yes — both |
+| Cut connectors and/in/with unpinned | LOW | LOW (with the unit list and the j>i guard) | pin-vacuity | yes — both |
+| gramsFor uses the detail; cache-first in the loop; apply-to-all portion fetch + failed; the pick path; macro completeness; nutrient guards; or-split branches; 404 stand-in write; tally log | — | 7 × MED/LOW | pin-vacuity; measured | yes |
+
+- **Eighth dual-fleet run; neither a superset.** Sonnet found the HIGH — a one-step regex span error
+  — and the retry/grant ordering; Opus 5.5 found the three state and cache-condition bugs (rule
+  order, empty answer as known, the 404 revert) and did a far deeper vacuity pass (11 findings,
+  every one a real survivor). The nature split holds an eighth time: Sonnet = mechanical/one-step,
+  Opus = state-over-time and what the suite does not prove.
+- **Opus 5.5 vs Opus 5 on the same shape:** 17 claims vs the 6–9 of earlier Opus 5 runs, at a
+  lower cache-read total; two of the 17 went to the panel and survived. The fleet's pin-vacuity
+  lens alone produced 11 findings. Too early to call a trend; recorded for the tally.
+- **Sonnet's empty lens (or-split-and-sibling) was where two of Opus's MEDs lived** — the sixth time
+  an empty Sonnet lens coincided with a real finding on the other fleet.
+- **Running tally (8 dual-fleet runs).** HIGH-class misses: Sonnet 4 of 9, Opus 5 of 9. Substantive
+  MED misses: Sonnet 18, Opus 4. Empty-lens incidents: Sonnet 6 runs (9 lenses), Opus 2 runs
+  (2 lenses). Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×, 1.22×, 1.32×, 1.29× tokens.
+  **Verdict unchanged: neither fleet alone is safe; the union beat either alone on 6 of 8 runs.**
