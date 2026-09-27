@@ -2263,3 +2263,42 @@ exist yet; both were mine to write.
   incidents: Sonnet 6 runs (9 lenses), Opus 2 runs (2 lenses). Opus cost over Sonnet: 1.10×,
   0.87×, 1.46×, 1.39×, 1.16×, 1.22×, 1.32×, 1.29×, 1.62× tokens. **Verdict unchanged: neither
   fleet alone is safe; the union beat either alone on 7 of 9 runs.**
+
+## Run 042 — SaltToTaste checkpoint-5 batch (matcher v8), dual-fleet run 10: one shared MED root found four ways, Sonnet's "or"-range and contract MEDs, Opus 5.5's key-hygiene MED inside Sonnet's empty lens; both critic stages reproduced gaps again (2026-09-27)
+
+| | |
+|---|---|
+| Target | `f72094f` — the checkpoint-5 batch: holds split into FOOD and LINE holds; the v7 regressions (coconut water, curing salt, prep-only comma segments); gate-band coverage credits; second-food resolution behind two switches (citrus juice, egg mass-sum); SR-sibling volumes; rewrites to cached targets; normalizer leaks; SR-only yield fetches and the whole-bird yield; connector tokens dropped (switch); ranker tidy-ups. 26 files; cache-only replay counted 12,133 → 12,514, complete 414 → 540 |
+| Shape | Same args twice, 7 lenses (decision-reach, second-food-rules, gate-credits, grams-and-yield, keys-and-rewrites, pin-vacuity, contract-app), sentinel = the new `nutrition_v8_test.dart`. Find at `high`. Opus fleet on `claude-opus-5-5` |
+| Sonnet fleet | 21 agents, 22.8 min — **7 claimed → 6 verified + 1 escalated (a LOW the verifier killed)**, 1 EMPTY lens (keys-and-rewrites); 5 behavioural/contract mechanisms + 1 pin-vacuity |
+| Opus 5.5 fleet | 29 agents, 54.0 min — **16 claimed → 15 verified + 1 panelled (argued, survived)**, 0 empty lenses; 11 behavioural mechanisms (four claims share one root) + 3 pin-vacuity |
+| Tokens | Subagent transcripts, new = cache-create + output + input: Sonnet 5.24M, Opus 5.5 6.34M — **1.21×**; total incl. cache reads 149.9M vs 163.7M |
+| Cost ratio | Opus 5.5 / Sonnet: **1.21× new tokens, 2.37× wall-clock** |
+| Critics | Sonnet's critic reproduced an un-skip gap (MED) and an egg key-order gap (MED); Opus's critics reproduced the failed-yield write (a fetch failure stores the line counted at gross weight, permanently) and the fixture-miss-as-404 mode, and argued the applied count on an unmatched row and the decided badge. Second run in a row where the critique stage out-found a lens on both fleets |
+| Outcome | Union: **15 mechanisms + 4 pins → closed in `26e57e2`** (matcherVersion 9) by a fixer briefed from survivors AND critics, three verify/refix rounds; the last verifier left two re-key items (the boot pass order unpinned — rows-first strands a Key Lime Pie decision — and an unobservable fallback ordering), closed by hand: decisions now re-key before rows in one shared step, pinned, the ordering dropped. Cache-only replay: complete 540 → 536 because a failed detail fetch now fails the compute instead of storing gross weight |
+
+| Finding (mechanism) | Sonnet | Opus 5.5 | Nature | Real? |
+|---|---|---|---|---|
+| The apply-to-all offer (`others`/`others_lines`, the reach SQL) counts siblings the citrus/egg rule resolved, which applyDecisionToOthers always skips: "Apply to 43 lines" → applied 0 | **MED** | **MED ×3** (three lenses, one root) | behaviour; a Dart-side skip the SQL cannot see; reproduced by both on the snapshot (0142 lemon zest, 0005 egg plus yolk) | yes — both |
+| The grouped queue still counts line-held rows as a group's reach ("sugar · 17 lines · 17 recipes") and its `decided` badge marks groups no decision can clear | — | LOW ×2 + critic | behaviour; a CTE that groups by key regardless of hold; reproduced | yes — **Sonnet missed it** |
+| Un-skip: a person's pick is re-held second_food (Opus); un-skip never applies the rule's food swap so a rule-eligible row on the peel record stays held for ever (Sonnet critic) | critic MED | LOW | state-over-time; the one path that re-derives from the stored food; reproduced by both | yes — both, different consequences |
+| `_fruitFromTail` rejects "or" between counts: "juice from 3 or 4 limes" keys "zest plus juice from 3 or 4 lime" and the citrus rule never fires | **MED** | — | one-step (a token allow-list); reproduced on the corpus line | yes — **Opus missed it** |
+| The 'mcintosh' no-credit word lets a wrong-variety apple cross the gate (Sonnet); no-credit words are credited on records without the head noun so Tofu overtakes "Apple, raw" (Opus) | **MED** | LOW | behaviour; the same line, two framings; reproduced | yes — both |
+| The chile → pepper credit's sweet guard is token-literal: FNDDS's unlabelled sweet bell pepper outranks the hot chile for "Thai red chiles" | — | LOW | behaviour; reproduced | yes — **Sonnet missed it** |
+| `_wholeBirdLine`'s "whole <bird>" branch has no part-word exclusion (Sonnet); its "(N-pound) chicken" alternative is unpinned — 0452 1,104 g vs 1,814 g (Opus) | **MED** | MED (pin) | one-step regex asymmetry / pin-vacuity | yes — both |
+| The prep-only comma-segment drop removes identity participles (sweetened, smoked, dried, salted, cooked): a comma-listed food lands on a new key, loses its rewrite, needs a live search | — | **MED** | behaviour; a word list too broad; reproduced corpus-wide | yes — **Sonnet missed it (its keys-and-rewrites lens was EMPTY)** |
+| The boot re-key cannot follow a lineItemOf key change: v7 decisions on the hazelnut/pepperoncini lines are orphaned | — | LOW | upgrade path; reproduced | yes — **Sonnet missed it (empty lens)** |
+| "¼ teaspoon ground cloves or allspice" now counts allspice: with connectors dropped the whole-phrase answer outranks the cloves split ('cloves' is a count noun) | — | LOW | interplay of two rules; reproduced | yes — **Sonnet missed it (empty lens)** |
+| The same-unit volume fallback averages chopped with sliced: onion cups 14% lighter than tablespoons | — | LOW | behaviour; reproduced | yes — **Sonnet missed it** |
+| `_defaultForms`' `\bwhole\b` entry is pin-vacuous | LOW | — | pin-vacuity | yes |
+| The citrus juice-volume guard unpinned (0471); nine new guards survive deletion and change no library line | — | LOW ×2 | pin-vacuity; measured | yes |
+| The PUT override's second-food-rule grams special case is undocumented in API.md | **MED** | — | contract | yes — **Opus missed it** |
+| The 0994 key "egg yolk plus whole" is shown verbatim (Opus panel); egg-part keys are not order-canonical, "egg white plus egg" vs "egg plus white" split one pairing (Sonnet critic) | critic MED | LOW (panel) | key hygiene; both | yes — both |
+| A failed yield fetch stores the line COUNTED at gross weight with the recipe hash current, so nothing ever refetches it: 12 bone-in pork lines at 1.76× (168242) | — | critic LOW (reproduced) | state; a pre-existing fallback exposed by the connector change | yes — the most consequential item this run, from a critic |
+| An unmatched row on a line-hold key is reported as applied (no_match → check under the new hold) | — | critic LOW (argued) | code-traced; no library line triggers it today | yes (fix scoped) |
+| A fixture miss is a silent 404: the v8 rules golden's ham row is pinned through a simulated superseded record | — | critic LOW | test fidelity | yes |
+| `'chile': 'pepper'` coverage entry pin-vacuous | LOW → **KILLED** | — | pin-vacuity | no — Sonnet's one false positive |
+
+- **Tenth dual-fleet run; neither a superset; no HIGHs.** The headline root (offer ≠ apply on rule-resolved siblings) was found by both, Opus four times over. Sonnet's unique MEDs are a one-step allow-list ("or" in a count range), a regex asymmetry and a contract omission; Opus's unique MED is the identity-participle word list, with three more uniques (re-key, cloves/allspice, the sweet guard) all inside Sonnet's EMPTY keys-and-rewrites lens — the seventh time an empty Sonnet lens coincided with real findings on the other fleet.
+- **The critics carried the run's most consequential item** (the failed-yield permanent gross-weight write), and this time the fixer is briefed from survivors AND critics, as Run 041 said it must be.
+- **Running tally (10 dual-fleet runs).** HIGH-class misses: Sonnet 4 of 12, Opus 7 of 12 (no HIGHs this run). Substantive MED misses (behavioural/contract, pin-vacuity excluded): Sonnet 23, Opus 8. Empty-lens incidents: Sonnet 7 runs (10 lenses), Opus 2 runs (2 lenses). Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×, 1.22×, 1.32×, 1.29×, 1.62×, 1.21× tokens. **Verdict unchanged: neither fleet alone is safe; the union beat either alone on 8 of 10 runs.**
