@@ -2196,3 +2196,70 @@ exist yet; both were mine to write.
   MED misses: Sonnet 18, Opus 4. Empty-lens incidents: Sonnet 6 runs (9 lenses), Opus 2 runs
   (2 lenses). Opus cost over Sonnet: 1.10×, 0.87×, 1.46×, 1.39×, 1.16×, 1.22×, 1.32×, 1.29× tokens.
   **Verdict unchanged: neither fleet alone is safe; the union beat either alone on 6 of 8 runs.**
+
+## Run 041 — SaltToTaste accuracy batch, dual-fleet run 9: Sonnet's three HIGHs were one-step spans (a comma segment, a one-way equality, a regex); Opus 5.5 found the eight state and ordering MEDs; both critics found real gaps the lenses missed (2026-09-27)
+
+| | |
+|---|---|
+| Target | `d60bcd1` — the accuracy batch from checkpoints 2–4 of the library sweep (matcherVersion 6): the `hold` reason on match rows (no_nutrients, discarded_medium, second_food, dried_for_fresh), the Atwater fat fallback, ~30 rewrites (whole birds, species, dry pasta), dish records cut, the count-noun cap, grams from cached portions, discarded media under the zero policy, edible yields, second-food own keys. 12 files across server, salt_shared, app and API.md |
+| Shape | Same args twice, 5 lenses (hold-semantics, discarded-and-yield, rewrites-and-docks, grams-rules, pin-vacuity), sentinel = `nutrition_accuracy_test.dart`. Find at `high`. Opus fleet on `claude-opus-5-5` |
+| Sonnet fleet | 15 agents, 28.6 min — **6 claimed → 6 verified**, 0 empty lenses; 5 behavioural mechanisms + 1 pin-vacuity (rated HIGH) |
+| Opus 5.5 fleet | 30 agents, 63.2 min — **21 claimed → 21 verified**, 0 empty lenses; 12 behavioural mechanisms + 9 pin-vacuity findings |
+| Tokens | Subagent transcripts, new = cache-create + output + input: Sonnet 3.98M, Opus 5.5 6.43M — **1.62×** |
+| Cost ratio | Opus 5.5 / Sonnet: **1.62× new tokens, 2.21× wall-clock** |
+| Critics | BOTH produced reproduced findings outside the 27 claims (below) — the first run where the critique stage out-found a lens on each fleet |
+| Outcome | Union: **18 mechanisms + 9 pins → closed** in `b281cc3` (matcherVersion 7) by a fixer+verifier loop (one refix round: the wedges exemption's `namedInFirst` conjunct, the amounted unnamed_food pin, the app copy, the API.md example); two leftovers closed by hand (the app copy pin, a stated exception for three synthesized frying/soaking pins). Three critic gaps stay OPEN for the next batch |
+
+| Finding (mechanism) | Sonnet | Opus 5.5 | Nature | Real? |
+|---|---|---|---|---|
+| apply_to_all's reach and `others` skip a held sibling on the confirmed food (`… != ? OR confidence < ?` never reads `hold`): one decision never clears a held group; measured 6 groups / 41 lines on the v6 DB | **HIGH** | MED | behaviour; a predicate missing a column; reproduced by both (Sonnet on a synthesized pair, Opus on the corpus napa line + the sweep DB count) | yes — both; Opus also observed inheritance clearing the hold later, so the bucket depended on whether a re-match happened |
+| No confirm, pick or skip clears `hold` (clearHold never passed): pick → skip → un-skip leaves the person's food held with a stale reason | — | LOW | state-over-time; a three-step sequence; reproduced | yes — **Sonnet missed it** (its HIGH stopped at the reach) |
+| A discarded 0 g row whose food scored below 0.5 is queued as `check`, not counted — in matchBucketFor, recomputeTotals, and (per the Sonnet critic) two more copies: the recipe's `low_confidence` count and `_reviewBucketCase` | MED (+ critic HIGH for the two extra copies) | — | behaviour; rule ordering, copied four times; reproduced | yes — **Opus missed it**; fixed in all four places (0 g rows count first) |
+| lineItemOf reads one comma segment ahead: "red, yellow, or orange bell peppers" names no food | **HIGH** | — | behaviour; one-step (a loop bound); reproduced on corpus lines | yes — **Opus missed it** |
+| PlusPart.sameFood is one-directional: "brown sugar plus granulated sugar" summed as one food | **HIGH** | — | behaviour; one-step (an asymmetric equality); reproduced | yes — **Opus missed it** |
+| The range regex drops the lower bound of "(3½- to 4-pound)" | MED | — | behaviour; a regex span; reproduced | yes — **Opus missed it** |
+| The edible yield (and the drained-can rule) apply only when the detail happens to be cached — a fresh install never scales bone-in weights, and gram_basis claims a factor the grams lack | — | MED (two lenses) | state; cache-presence dependence; reproduced | yes — **Sonnet missed it** |
+| Re-picking the food on a discarded frying-oil row counts the full medium | — | MED | behaviour; a handler path bypassing the engine outcome; reproduced | yes — **Sonnet missed it** |
+| A "plus" line whose second amount is eaten is zeroed whole ("1 cup plus 2 teaspoons table salt", the teaspoons in a rub) | — | LOW | behaviour; reproduced on 0246 | yes |
+| The count-noun cap drops "half": a FRESH half ham lifts a cured record over the gate (3,628 g counted) | — | MED | behaviour; a token list; reproduced | yes — **Sonnet missed it** |
+| The cap turns "curry leaves" into "Beef curry" at 0.89 | — | LOW | behaviour; reproduced | yes |
+| The unsweetened-coconut rewrite target ranks the creamed record first | — | LOW | measured on the recorded answers | yes — target changed |
+| The volume-portion fallback takes the first portion whatever its form: orzo counted on "cup shells" | — | MED | behaviour; ordering; reproduced | yes — **Sonnet missed it** |
+| The same-food plus sum double counts a restated parenthetical amount (Parmesan rind + 3 oz (1 cup) → 184 g) | — | LOW | behaviour; reproduced | yes |
+| The second-food own key leaks the unit word on a unicode fraction ("orange peel cup juice plus juice") | — | LOW | behaviour; reproduced | yes |
+| Recompute's upsert can stop refreshing `hold` with every suite green | — | MED | pin-vacuity | yes |
+| The beech variety dock changes 20 counted corpus lines, unpinned | — | MED | pin-vacuity; measured | yes |
+| buysRefuse's boneless exclusion unpinned (16 corpus lines take the yield path without it) | — | MED | pin-vacuity; measured | yes |
+| The or-split naming guard, the plus "counted extra" guard, the cheese-milk step check, several ranker/discard rules, the two switches, contract-facing hold/gram_basis details | — | 6 × LOW | pin-vacuity | yes — all pinned or (P9) removed |
+| discardedMediumOf's salt/sugar branches and the second_food/dried_for_fresh wiring have zero non-corpus coverage | HIGH | — (its LOW #21 overlaps in part) | pin-vacuity | yes — pinned; three pins had to be synthesized (the corpus has no shortening/lard fry, no "for soaking", no dry brine) and are marked as a stated exception for the user |
+
+**Critic gaps (outside every lens on both fleets):**
+
+| Gap | Fleet | Evidence | State |
+|---|---|---|---|
+| The discarded-below-0.5 rule is copied FOUR times, not the two the finding named (`low_confidence` count, `_reviewBucketCase`) | Sonnet critic, HIGH | code reading + the parity test seeds no discarded row | FIXED in the batch (all four agree) |
+| `matchesBody`'s `hold` is never asserted non-null by any test that runs in CI | Sonnet critic | grep of all nine call sites | PARTLY: the v7 pins assert hold on rows and the app test uses real replay rows; the wire field itself is still asserted only via the admin queue body |
+| `_macroComplete` omits the NLEA-298 fat fallback its siblings use, so a complete record can be swapped out | Sonnet critic, MED argued | code reading | NOT SHIPPED: measured on the sweep's caches, no record among 33,708 search candidates and 2,000+ details publishes energy, carbohydrate and protein with fat only as 298 (the 63 298-only records are the oils, which publish no energy) — an unobservable rule stays out |
+| `second_food` and `discarded_medium` holds are line-derived, so apply_to_all and inheritance re-hold every sibling they reach: a confirmed "lemon zest plus juice" group (5 lines) reports applied 4 and every line stays `check` | Opus critic, MED | reproduced on corpus 0423/0748/0429/0859 | FIXED in the batch by M1's `decided` flag on engineOutcome (a reached or inherited decision clears every hold but a non-policy discarded medium, which the key-wide decision never saw — documented) |
+| An amount edit on a confirmed discarded frying-oil line re-derives full grams through the orphan re-attach path (0 → 672 g; total_grams 176 → 848) | Opus critic, MED | reproduced on 0116 and 0536 | FIXED after the batch (the orphan path now takes engineOutcome with `decided: true`; pinned on 0116 typed over to 3 cups, mutant killed) |
+
+- **Ninth dual-fleet run; neither a superset, and the nature split holds a ninth time.** Sonnet's
+  three behavioural HIGHs are all one-step spans (a loop that reads one segment, an equality
+  checked one way, a regex that misses a hyphen); Opus 5.5 rated the shared reach bug MED and
+  missed all three. Opus's eight behavioural MEDs are state and ordering (cache presence,
+  handler paths that bypass the engine outcome, a fallback that takes the first item, a token
+  list) — Sonnet missed every one.
+- **Severity calibration diverged on the shared finding:** Sonnet HIGH, Opus MED for the same
+  reach predicate. Sonnet also rated a pin-vacuity finding HIGH; every other pin finding across
+  nine runs was MED or LOW. Recorded, not adjudicated.
+- **The critique stage earned its place this run.** Both critics reproduced gaps no lens
+  named; the Opus critic's two are the next batch's first items. The fix workflow was briefed from
+  the survivors only and never saw the critics — a process hole: brief the fixer from
+  survivors AND critics. Re-checked after the batch: one of the three had been closed by M1's `decided` flag without anyone noticing, one was fixed by hand, one is unobservable on real data.
+- **Cost:** 1.62× tokens and 2.21× wall-clock is the widest gap so far; the Opus fleet's 30
+  agents included 21 verifiers (one per claim) against Sonnet's 6.
+- **Running tally (9 dual-fleet runs).** HIGH-class misses: Sonnet 4 of 12, Opus 7 of 12.
+  Substantive MED misses (behavioural, pin-vacuity excluded): Sonnet 22, Opus 6. Empty-lens
+  incidents: Sonnet 6 runs (9 lenses), Opus 2 runs (2 lenses). Opus cost over Sonnet: 1.10×,
+  0.87×, 1.46×, 1.39×, 1.16×, 1.22×, 1.32×, 1.29×, 1.62× tokens. **Verdict unchanged: neither
+  fleet alone is safe; the union beat either alone on 7 of 9 runs.**
