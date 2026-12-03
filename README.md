@@ -29,7 +29,9 @@ code-review-method/
 ├── COMPARISON.md        — evidence-gated vs the default /code-review: pros/cons + when to use which
 ├── SKILL.md             — Claude Code skill: lean, loads on demand (~0 standing tokens)
 ├── SPEC.md              — the same lean instructions as plain markdown (skill-free)
-└── review.workflow.js   — runnable multi-agent workflow (Claude Code Workflow tool)
+├── review.workflow.js   — runnable multi-agent workflow (Claude Code Workflow tool)
+├── RUNLOG.md            — every run in practice: what it cost, caught and missed, and what changed because of it
+└── M1b-DESIGN.md        — design of the baseline experiment COMPARISON.md says is still owed (not yet run)
 ```
 
 - **Human-readable:** `METHOD.md` — the "why" and "how," with the real measured
@@ -139,14 +141,16 @@ tools. For a two-line change, just read it.
 | `base` | concrete ref that **contains** the code under review — never `HEAD` |
 | `paths` | space-separated paths under review |
 | `context` | what changed and why |
-| `ground` | the ground-truth block: verified mechanics, measured figures, known traps, each with provenance |
+| `ground` | the ground-truth block: verified mechanics, measured figures, known traps, and who really uses the code (REAL USE), each with provenance |
 | `lenses` | `[{key, prompt}]` — one finder per distinct angle |
 | `model` | optional: `'sonnet'`, `'opus'`, or a full model id, applied to EVERY agent of the run; omit to inherit the session model. Run the same args twice with different models to compare fleets (see RUNLOG) |
+| `effort` | optional: reasoning effort for the FIND stage only — `'high'` by default; `'xhigh'` or `'max'` to measure a deeper finder tier. Verify / Refute / Critique keep their own tiers |
+| `criticFramings` | optional: an array of strings replacing the three default critic framings (coverage / contract / interaction), one critic each. Start each with a short name and a colon — the result names a critic that did not run by it |
 | `sentinel` | a path that must exist in the code under review. Defaults to the first `path` — but that also exists on the parent tree, so it can't catch a base pointed one commit too early; **prefer a path the change created** |
 
 ## Provenance
 
-**Version 1.5.1.** Distilled from a working code-review process refined over many
+**Version 1.6.** Distilled from a working code-review process refined over many
 measured runs — 2 refutation panels (28 findings, 84 votes) and 4 runs of the
 current design (30 findings). Small samples, and those figures were measured on
 the **pre-v1.1** design (see changelog): treat the *direction* as robust and the
@@ -160,6 +164,37 @@ externally.)*
 
 ### Changelog
 
+- **1.6** — exposure: order the result by who actually hits a defect. `reachable` is
+  yes/no; every finding now also declares `exposure` (`everyday` / `plausible` /
+  `contrived` / `latent`) and a `user_path`, the verifier labels exposure again, blind
+  to the finder's label, and finders are told to start from real use. `survivors` is
+  sorted most-exposed first, then most severe; the result gains `exposure` (per-class
+  counts, `checked`, `disputed`, `held`) and per-survivor `exposure_labels` /
+  `exposure_basis`. The ground block gains a fourth bucket, REAL USE, whose rulings
+  win over the definitions. **No invariant touched, and one added: exposure never
+  kills, skips or hides a finding** — it takes two agents to order one low (of the
+  finder's and a *confirming* verifier's labels the higher stands; a finding called
+  low with no second label that counts — a lone label, or a verifier the panel
+  overruled — is held at `plausible`), and verifier and skeptics are told "unlikely"
+  is not "unreachable" (RUNLOG 087/088 and 089/090 each record a kill that conceded
+  the mechanism). The order is measured on past records only, not yet on a run
+  (METHOD §7 says what to record; RUNLOG Run D5 holds the record).
+  *Also in 1.6 — nothing goes missing quietly.* The result gains `lenses` (one row
+  per lens: `found` / `empty` / `bailed` / `died`), so a finder that died is no
+  longer read as an empty lens, and `critics_missing`. The verifier and the critics
+  get a bail their own output can express (they were handed the finder's), and a
+  verifier that could not reach the code confirms nothing. The critics are handed
+  each kill with its reasons and told to check it — the "but DO check" half the
+  method demands of any "do not report". `effort` and `criticFramings` are documented.
+- **1.5.3** — an `unadjudicated` survivor keeps its reason: `verifier_notes` falls
+  back to the finding's own note where no verifier ran (RUNLOG 089/090, both
+  fleets).
+- **1.5.2** — two changes share this number. *(SKILL, 2026-08)* a critic's "clean"
+  verdict is raw prose too: it cannot kill or downgrade a gated finding (RUNLOG run
+  011). *(Workflow, 2026-11)* a finding never vanishes: an adjudication that THROWS —
+  its verifier's worktree failed to provision — was dropped with no log line (RUNLOG
+  087: 19 raw findings, 18 claimed, a reproduced MED among them). It now survives as
+  route `unadjudicated`, logged and counted in `routes`.
 - **1.5.1** — final external-review follow-ups. Removed the last place the module-top
   `RULES` block still named the branch ref — a finder-only duplicate of the (now
   SHA-pinned) checkout read rule, including a stale "`git rev-parse HEAD` still shows
