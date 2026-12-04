@@ -128,6 +128,11 @@ makes the runtime's `JSON.parse` throw a cryptic error. Then read the result (se
 fixing, and read `critics[]` in full — it is unverified prose, but it holds the
 gaps no lens caught.
 
+In the ground block, a figure's provenance names the data it was taken on as well
+as the command — which database, snapshot or commit: an agent that recounts a
+correct figure on other data reports a mismatch (RUNLOG Run 093/094 has one such
+false survivor).
+
 ## When to use it
 
 Reviewing a non-trivial diff, branch, or feature for **real, reachable
@@ -150,7 +155,7 @@ tools. For a two-line change, just read it.
 
 ## Provenance
 
-**Version 1.6.** Distilled from a working code-review process refined over many
+**Version 1.6.1.** Distilled from a working code-review process refined over many
 measured runs — 2 refutation panels (28 findings, 84 votes) and 4 runs of the
 current design (30 findings). Small samples, and those figures were measured on
 the **pre-v1.1** design (see changelog): treat the *direction* as robust and the
@@ -164,6 +169,11 @@ externally.)*
 
 ### Changelog
 
+- **1.6.1** — every agent is told to keep its scratch files in a directory of its
+  own (`mktemp -d`): a fleet's agents share `/tmp` and the session's scratch
+  directory, and a critic overwrote another agent's database copy at the same fixed
+  name (RUNLOG 093/094). The Quickstart says a ground figure names the data it was
+  taken on (same run: one false survivor). No schema, route or result field changes.
 - **1.6** — exposure: order the result by who actually hits a defect. `reachable` is
   yes/no; every finding now also declares `exposure` (`everyday` / `plausible` /
   `contrived` / `latent`) and a `user_path`, the verifier labels exposure again, blind

@@ -1,6 +1,6 @@
 ---
 name: evidence-gated-review
-version: '1.6'
+version: '1.6.1'
 description: >-
   Evidence-gated adversarial code review: findings that carry a reproduction are
   verified (cheap), findings that carry only an argument are refuted by a panel.

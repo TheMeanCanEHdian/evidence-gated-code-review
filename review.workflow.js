@@ -259,6 +259,8 @@ const VERDICT_SCHEMA = {
 // failure action — one that role's OUTPUT can express (finder → an ENVIRONMENT finding;
 // verifier → an ENVIRONMENT `observed`; skeptic → a reachedBase:false vote; critic → an
 // ENVIRONMENT line). Pass the IMMUTABLE preflight SHA as `ref`, never a branch (which can move).
+// v1.6.1 (Run 094): the SCRATCH FILES paragraph. A fleet's agents share /tmp and the session's
+// scratch directory; a critic overwrote another agent's database copy at the same fixed name.
 function buildCheckout(ref, sentinel, bail) {
   return `
 ════ STEP ZERO — you may be on the WRONG COMMIT; fix it before anything else ════
@@ -293,6 +295,15 @@ only: \`git grep <pat> ${ref} -- <path>\`, \`git blame ${ref} -- <file>\`,
 \`cd "<WORKTREE ROOT>" && <tool>\` — cwd persists within one command.) (Your own scratch
 and probe files are exempt — keep writing, running and removing them at absolute /tmp
 paths in repro heredocs exactly as before.)
+
+SCRATCH FILES — other agents of this review run at the same time as you, and they share
+/tmp and any scratch directory this harness names. A file at a fixed name (/tmp/probe.py,
+a snap.db in the shared scratch directory) can be overwritten by another agent mid-run, or
+be theirs when you read it. Before your first scratch file, make ONE directory of your own
+— \`mktemp -d\`, or \`mktemp -d "<that scratch directory>/agent.XXXXXX"\` — and note the path
+it prints: every probe, copy and output of yours goes under it and nowhere else. A
+reproduction command you write makes its own inside the command
+(\`d=$(mktemp -d) && … ; rm -rf "$d"\`).
 
 ${bail}
 ═════════════════════════════════════════════════════════════════════════════`
