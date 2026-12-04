@@ -373,16 +373,16 @@ out makes them agree, confidently, that the actor's bugs are `contrived`. The
 only check on the bucket is you: before a low survivor becomes a note, ask
 whether its `user_path` names an actor or a surface the bucket does not.
 
-**The order is not measured on a run yet.** The third consequence above has its
-incidents; the label and the order it gives do not. Every other rule in this
+**The order is measured on one run only.** The third consequence above has its
+incidents; the label and the order it gives have one run (below). Every other rule in this
 document was set by a measurement. This one was set by a maintainer's preference
 — bug work should go to what real users hit — and one adjacent number: in one
 project, the
 verification loop that followed a change (four verifier rounds, 1,959,356 tokens
 in all) moved no line of shipped code. Each of its findings was a gap in the
 tests, a shape only a built input reaches, or wording. The label exists to make
-that visible *before* the work is done. Until it has run, treat it as a
-hypothesis and record, per run: `exposure.checked`, `exposure.disputed` and
+that visible *before* the work is done. Treat it as a hypothesis still, and
+record, per run: `exposure.checked`, `exposure.disputed` and
 `exposure.held`, and — when you reproduce the survivors — every survivor whose
 label you would change, and in which direction. One real-use bug found under a
 `contrived` or `latent` label is the number that matters most.
@@ -399,6 +399,19 @@ agents labelling live code. And the wording and the rulings changed together,
 so the gain cannot be split between them: a project that writes no rulings
 should not expect the second figure. (The readings, the readers and the script
 that counted them are recorded in RUNLOG Run D5.)
+
+**Measured on one run.** RUNLOG Run 093/094 ran this version on the change
+behind that number, twice — the same args on two fleets. Six survivors, each
+labelled by its finder and by a confirming verifier: 12 labels, no dispute, none
+held; 2 `plausible`, 4 `latent`. Reproducing the survivors changed no label, and
+in both results the one finding with a real path sorted first. It is a small
+sample, and it leaves this unmeasured: every survivor took the verified route,
+so neither the hold at `plausible` nor the overruled-verifier rule fired; no
+survivor was `everyday` or `contrived`; and the verifier is shown the finder's
+`user_path`, so their agreement is agreement on a path one of them wrote. One
+`latent` survivor was simply false — its finder and its verifier counted on the
+same wrong database and agreed — and a critic caught it. The label orders
+findings; it does not check them.
 
 **Deliberately not here: a fast path.** A `contrived` or `latent` finding that is
 only `argued` still pays the full panel. Skipping adjudication for what a finder

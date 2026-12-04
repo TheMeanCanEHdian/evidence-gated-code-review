@@ -177,8 +177,8 @@ externally.)*
   low with no second label that counts — a lone label, or a verifier the panel
   overruled — is held at `plausible`), and verifier and skeptics are told "unlikely"
   is not "unreachable" (RUNLOG 087/088 and 089/090 each record a kill that conceded
-  the mechanism). The order is measured on past records only, not yet on a run
-  (METHOD §7 says what to record; RUNLOG Run D5 holds the record).
+  the mechanism). The order is measured on past records and, since, on one run
+  (METHOD §7 says what to record; RUNLOG Run D5 and Run 093/094 hold the records).
   *Also in 1.6 — nothing goes missing quietly.* The result gains `lenses` (one row
   per lens: `found` / `empty` / `bailed` / `died`), so a finder that died is no
   longer read as an empty lens, and `critics_missing`. The verifier and the critics
